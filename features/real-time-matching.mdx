@@ -1,0 +1,178 @@
+---
+title: 'Real-Time Matching'
+description: 'How Priced uses AI embeddings to match tweets to prediction markets in real-time'
+icon: 'brain-circuit'
+---
+
+Priced uses semantic AI matching to connect tweets with relevant prediction markets from Jupiter. Instead of simple keyword matching, it understands the meaning of tweet content and finds the most relevant markets.
+
+## How Matching Works
+
+<Steps>
+  <Step title="Tweet Detection">
+    When you scroll through X/Twitter, a `MutationObserver` detects new tweets appearing on your timeline. The extension extracts the tweet text, removes URLs, and checks if it's at least 30 characters long.
+  </Step>
+  
+  <Step title="Batching">
+    Tweets are queued and sent to the matching backend in batches for efficiency. The queue flushes when it reaches 10 tweets or when you scroll (debounced 500ms).
+  </Step>
+  
+  <Step title="Semantic Embedding">
+    The backend uses the BAAI/bge-base-en-v1.5 model to convert tweet text into a 768-dimensional embedding vector. This captures the semantic meaning of the text, not just keywords.
+  </Step>
+  
+  <Step title="Cosine Similarity Search">
+    Your tweet embedding is compared against 1,300+ pre-computed event embeddings using cosine similarity. This initial pass is fast and identifies promising candidates.
+  </Step>
+  
+  <Step title="Cross-Encoder Reranking">
+    The top 8 viable candidates are passed to a cross-encoder model (Alibaba-NLP/gte-reranker-modernbert-base) that reads the tweet and event description together for more accurate scoring.
+  </Step>
+  
+  <Step title="Market Selection">
+    Once an event is matched, the system selects up to 6 markets (outcomes) to display, prioritizing markets closest to 50/50 odds for the best trading opportunities.
+  </Step>
+</Steps>
+
+## The 1,300+ Active Markets
+
+Priced continuously tracks over 1,300 prediction market events from Jupiter's API. These markets cover:
+
+- **Politics** - Elections, policy outcomes, approval ratings
+- **Sports** - Game outcomes, championship winners, player performance
+- **Economics** - Market movements, inflation data, company earnings
+- **Current Events** - Breaking news, cultural trends, celebrity topics
+
+<Info>
+Market data is refreshed daily via an automated sync pipeline that filters out low-volume markets (below $5,000 volume) and generates fresh embeddings.
+</Info>
+
+## Smart Batching & Prioritization
+
+The extension intelligently manages tweet processing to balance speed and accuracy:
+
+```typescript
+// From batch-queue.ts:87-89
+const batch = this.queue
+  .filter(
+    (t) =>
+      !this.processed.has(t.id) &&
+      (this.visibleTweets.has(t.id) || now - t.addedAt < TWEET_MAX_AGE_MS)
+  )
+  .slice(0, MAX_BATCH_SIZE);
+```
+
+### Batching Constants
+
+| Constant | Value | Purpose |
+|----------|-------|----------|
+| `BATCH_SIZE` | 10 tweets | Triggers immediate flush |
+| `MAX_BATCH_SIZE` | 15 tweets | Hard ceiling per API call |
+| `FLUSH_DELAY_MS` | 500ms | Scroll debounce delay |
+| `TWEET_MAX_AGE_MS` | 5,000ms | Drop invisible tweets older than this |
+
+<Note>
+Visible tweets are always included in batches. Off-screen tweets older than 5 seconds are dropped since you've scrolled past them.
+</Note>
+
+## Matching Thresholds & Accuracy
+
+Priced uses a two-stage matching system with strict thresholds to prevent false positives:
+
+### Stage 1: Cosine Gate (Fast Filter)
+
+```python
+# From matcher.py:91-93
+best_cosine = float(scores[ranked[0]]) if len(ranked) > 0 else 0.0
+if best_cosine < cosine_gate:
+    return None
+```
+
+- **Threshold**: 0.65
+- **Purpose**: Quickly filter out generic or irrelevant tweets
+- **Speed**: ~5ms for 1,300 comparisons (single matrix multiply)
+
+### Stage 2: Cross-Encoder Reranking (Accurate Match)
+
+```python
+# From matcher.py:114-115
+documents = [self.embedding_texts[i] for i in viable_indices]
+rerank_scores = self.reranker.score_pairs(tweet_text, documents)
+```
+
+- **Threshold**: 0.83
+- **Purpose**: Verify that tweet and event truly match by reading them together
+- **Candidates**: Up to 8 viable events from top 50 cosine results
+
+<Warning>
+The reranker also checks that cosine similarity is at least 0.72. Low cosine + high reranker score usually means keyword matching without true semantic relevance.
+</Warning>
+
+### What Makes a Market "Viable"?
+
+Before reranking, markets are filtered for tradability:
+
+```python
+# From matcher.py:54-57
+return any(
+    m.get("buyYesPriceUsd") is not None
+    and 30000 <= m["buyYesPriceUsd"] <= 970000
+    and (m.get("closeTime") is None or m["closeTime"] > now_unix)
+    for m in markets
+)
+```
+
+- **Open status**: Market hasn't resolved or closed
+- **Price range**: Between 3¢ and 97¢ (not a foregone conclusion)
+- **Close time**: Future close date or no close time set
+
+## Fallback Behavior
+
+If the cross-encoder reranker model fails to load or isn't available:
+
+```python
+# From main.py:47-52
+try:
+    reranker = Reranker()
+    print("[MAIN] Cross-encoder reranker loaded")
+except Exception as e:
+    print(f"[MAIN] Reranker unavailable, falling back to cosine-sim only: {e}")
+    reranker = None
+```
+
+The system gracefully falls back to cosine-only matching with a higher threshold of 0.75.
+
+## Performance
+
+Typical matching latency for a batch of 10 tweets:
+
+- **Embedding**: ~50ms (all tweets in parallel)
+- **Cosine search**: ~5ms per tweet
+- **Reranking**: ~30ms for 8 candidates
+- **Total**: 100-150ms end-to-end
+
+<Accordion title="View matching algorithm flowchart">
+```mermaid
+flowchart TD
+    A[Tweet embedding (768-dim)] --> B[Dot product with all event embeddings<br/>(1,300+ events)]
+    B --> C[Rank by cosine similarity]
+
+    C --> D{Best cosine >= 0.65?}
+    D -- "No: tweet is too generic" --> NONE[No match]
+
+    D -- Yes --> E[Scan top 50 cosine results]
+    E --> F{Any events with<br/>open, tradeable markets?}
+    F -- No --> NONE
+
+    F -- Yes --> G[Collect up to 8 viable candidates]
+    G --> H[Cross-encoder scores each<br/>(tweet, event description) pair]
+    H --> I[Re-rank by cross-encoder score]
+
+    I --> J{Best score >= 0.83?}
+    J -- No --> NONE
+    J -- Yes --> K{Cosine >= 0.72?<br/>safety check}
+    K -- No --> L[Try next candidate]
+    K -- Yes --> M[Match found!]
+    M --> N[Select top 6 markets]
+```
+</Accordion>

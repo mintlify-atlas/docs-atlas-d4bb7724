@@ -1,0 +1,268 @@
+---
+title: 'Portfolio Tracking'
+description: 'Track positions, PnL, and manage your prediction market portfolio'
+icon: 'chart-line'
+---
+
+Priced includes a comprehensive portfolio dashboard where you can track all your prediction market positions, claim winnings, close positions early, and view detailed trade history.
+
+<Info>
+The portfolio dashboard is available at [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio) and requires connecting a Solana wallet.
+</Info>
+
+## Portfolio Dashboard Features
+
+The dashboard provides a complete view of your prediction market activity:
+
+### Position Tracking and PnL
+
+View all your positions in one place:
+
+- **Active positions** - Markets you currently have exposure to
+- **Settled positions** - Markets that have resolved (claim winnings here)
+- **Claimable winnings** - Total amount available to claim from winning positions
+- **Unrealized PnL** - Profit/loss on active positions at current market prices
+
+<Steps>
+  <Step title="Connect Wallet">
+    The dashboard is wallet-gated. Connect your Phantom, Backpack, or other Solana wallet to access your positions.
+  </Step>
+  
+  <Step title="View Portfolio Summary">
+    See your total portfolio value, unrealized PnL, win rate, and claimable amount at the top of the dashboard.
+  </Step>
+  
+  <Step title="Browse Positions">
+    Scroll through your positions with detailed information for each market including entry price, current price, and PnL.
+  </Step>
+  
+  <Step title="Interactive PnL Chart">
+    Toggle between 24h, 1 week, and 1 month views to see your realized profit/loss over time.
+  </Step>
+</Steps>
+
+### Portfolio Summary Metrics
+
+The dashboard tracks key portfolio performance indicators:
+
+| Metric | Description |
+|--------|-------------|
+| **Portfolio Value** | Total USD value of all active positions at current market prices |
+| **Unrealized PnL** | Profit/loss on open positions (not yet claimed) |
+| **Win Rate** | Percentage of settled positions that resolved in your favor |
+| **Claimable Winnings** | Total amount you can claim from winning settled positions |
+| **Total Volume** | Lifetime USD traded across all positions |
+
+## Claiming Winnings
+
+When a market resolves in your favor, you can claim your winnings:
+
+<Steps>
+  <Step title="Navigate to Settled Positions">
+    Filter your positions to show only settled markets. Winning positions will show a "Claim" button.
+  </Step>
+  
+  <Step title="Click Claim">
+    The dashboard creates a claim transaction for your wallet to sign.
+  </Step>
+  
+  <Step title="Sign Transaction">
+    Approve the transaction in your Solana wallet (no gas fees on Solana).
+  </Step>
+  
+  <Step title="Receive USDC">
+    Your winnings are transferred to your wallet in USDC. The position is marked as claimed.
+  </Step>
+</Steps>
+
+<Info>
+Claims are processed through Jupiter's prediction market smart contracts. Winnings are paid in USDC (mint: `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
+</Info>
+
+### Batch Claiming
+
+If you have multiple winning positions, you can claim them all at once:
+
+- Select multiple claimable positions
+- Click "Claim All"
+- Sign a single transaction that claims all selected positions
+- Save on transaction fees by batching claims
+
+## Closing Positions Early
+
+You don't have to wait for a market to resolve - you can exit positions early at current market prices:
+
+<Steps>
+  <Step title="Find Active Position">
+    Navigate to the position you want to close in your active positions list.
+  </Step>
+  
+  <Step title="Click Close Position">
+    The dashboard shows your current PnL if you close at the current market price.
+  </Step>
+  
+  <Step title="Confirm Close">
+    Review the expected proceeds and confirm the close.
+  </Step>
+  
+  <Step title="Sign Transaction">
+    Approve the transaction to sell your position at the current market price.
+  </Step>
+  
+  <Step title="Position Closed">
+    Your position is closed and proceeds are transferred to your wallet in USDC.
+  </Step>
+</Steps>
+
+<Warning>
+Closing a position early means selling at the current market price. If the market price has moved against you, closing early will lock in your loss. Consider waiting until resolution if you still believe in your position.
+</Warning>
+
+### When to Close Early
+
+**Good reasons to close**:
+- Take profits when the market has moved in your favor
+- Cut losses if new information suggests you're wrong
+- Free up capital for other opportunities
+- Reduce exposure if you're over-leveraged
+
+**Reasons to hold**:
+- You still believe you're right
+- Market is moving in your favor
+- Close to resolution date (avoid selling at a loss right before winning)
+
+## Trade History
+
+The dashboard maintains a complete timeline of your prediction market activity:
+
+### History Events
+
+| Event Type | Description |
+|-----------|-------------|
+| **Order Created** | You placed a buy or sell order |
+| **Order Filled** | Your order was matched and executed |
+| **Position Opened** | New position created in your portfolio |
+| **Position Updated** | You added to or reduced an existing position |
+| **Market Resolved** | The market settled with a final outcome |
+| **Winnings Claimed** | You claimed proceeds from a winning position |
+| **Position Closed** | You exited a position early |
+
+### Filtering and Search
+
+The trade history includes powerful filtering:
+
+- **Date range** - View activity from specific time periods
+- **Event type** - Filter by orders, fills, claims, etc.
+- **Market** - See all activity for a specific market
+- **Side** - Filter YES vs NO positions
+- **Status** - Active, settled, or closed positions
+
+<Accordion title="Example trade history flow">
+1. **Order Created** - "Buy YES on 'Will Bitcoin reach $100K by EOY?' at 65¢" - Jan 15, 2026
+2. **Order Filled** - "Filled 100 shares at 65.2¢ avg price" - Jan 15, 2026
+3. **Position Opened** - "Position #12345 created: +100 YES shares" - Jan 15, 2026
+4. **Position Updated** - "Added 50 shares at 58¢" - Jan 20, 2026
+5. **Market Resolved** - "Market resolved: YES (Bitcoin reached $105K)" - Dec 31, 2026
+6. **Winnings Claimed** - "Claimed $150 USDC (150 shares × $1.00)" - Jan 1, 2027
+</Accordion>
+
+## Tech Stack
+
+The portfolio dashboard is built with modern web technologies:
+
+```mermaid
+graph LR
+    WALLET[Solana Wallet] --> WEBAPP[Next.js 16 App]
+    WEBAPP --> JUPAPI[Jupiter Prediction API]
+    JUPAPI --> POSITIONS[Position Data]
+    JUPAPI --> PNL[PnL Calculations]
+    JUPAPI --> HISTORY[Trade History]
+    WEBAPP --> CLAIM[Claim Transaction]
+    CLAIM --> WALLET
+    WEBAPP --> CLOSE[Close Transaction]
+    CLOSE --> WALLET
+```
+
+**Technologies used**:
+- Next.js 16 with React 19
+- Tailwind CSS 4 for styling
+- Solana wallet-adapter-react for wallet integration
+- SWR for data fetching and caching
+- Recharts for PnL chart visualization
+- Framer Motion for animations
+
+<Info>
+The portfolio dashboard is a separate Next.js application from the Chrome extension. Source code is in the [priced-landing](https://github.com/saurrx/priced-landing) repository.
+</Info>
+
+## Data Sources
+
+All portfolio data comes from Jupiter's Prediction Markets API:
+
+### API Endpoints Used
+
+| Endpoint | Purpose |
+|----------|----------|
+| `GET /prediction/v1/positions?wallet={address}` | Fetch all positions for connected wallet |
+| `GET /prediction/v1/orders?wallet={address}` | Retrieve order history |
+| `GET /prediction/v1/markets/{marketId}` | Get current market prices for PnL calculations |
+| `POST /prediction/v1/claim` | Create claim transaction for winnings |
+| `POST /prediction/v1/orders` | Create close position transaction |
+
+### Real-Time Updates
+
+The dashboard uses SWR for automatic data refreshing:
+
+- **Positions**: Refresh every 10 seconds while viewing
+- **Prices**: Update every 5 seconds for PnL calculations
+- **History**: Refresh on wallet reconnect or manual trigger
+- **Claims**: Immediate refetch after transaction confirmation
+
+## Position Details
+
+Each position card shows comprehensive information:
+
+### Position Card Data
+
+- **Market title** - The question being predicted
+- **Your side** - Whether you're betting YES or NO
+- **Share count** - Number of shares you own
+- **Entry price** - Average price you paid per share
+- **Current price** - Current market price per share
+- **Cost basis** - Total USD you paid to open the position
+- **Current value** - What your position is worth now
+- **PnL** - Profit/loss in USD and percentage
+- **Status** - Active, settled (claimable), or closed
+
+### PnL Calculation
+
+```typescript
+// PnL formula
+const costBasis = shares * entryPrice;
+const currentValue = shares * currentPrice;
+const unrealizedPnL = currentValue - costBasis;
+const pnlPercent = (unrealizedPnL / costBasis) * 100;
+```
+
+For settled positions:
+```typescript
+// Winning position PnL
+const payout = shares * 1.00; // Each share worth $1
+const realizedPnL = payout - costBasis;
+```
+
+<Note>
+PnL is calculated in real-time based on current market prices. Your actual PnL when closing a position may vary slightly due to slippage and market depth.
+</Note>
+
+## Mobile Support
+
+The portfolio dashboard is fully responsive:
+
+- **Desktop**: Full feature set with side-by-side layouts
+- **Tablet**: Stacked layouts with touch-friendly controls
+- **Mobile**: Optimized single-column view with swipe gestures
+
+<Warning>
+While the dashboard works on mobile, we recommend using desktop for the best experience when managing multiple positions or analyzing detailed trade history.
+</Warning>

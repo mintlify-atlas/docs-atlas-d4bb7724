@@ -1,0 +1,226 @@
+---
+title: 'POST /match'
+description: 'Match tweets to prediction market events using semantic similarity'
+---
+
+## Endpoint
+
+```
+POST https://api.seerum.ai/match
+```
+
+This endpoint analyzes tweet text and finds the most relevant prediction market events using semantic embeddings and optional cross-encoder reranking.
+
+## Request Body
+
+<ParamField body="tweets" type="array" required>
+  Array of tweet objects to match against prediction markets. Each tweet must include:
+  
+  <Expandable title="Tweet Object">
+    <ParamField body="id" type="string" required>
+      Unique identifier for the tweet
+    </ParamField>
+    
+    <ParamField body="text" type="string" required>
+      The full text content of the tweet. URLs are automatically stripped during processing. Tweets shorter than 30 characters (after cleaning) are skipped.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="candidates" type="object">
+  Optional mapping of tweet IDs to arrays of candidate market IDs. When provided, matching is restricted to the specified candidates for each tweet.
+  
+  Example:
+  ```json
+  {
+    "tweet-123": ["market-abc", "market-xyz"],
+    "tweet-456": ["market-def"]
+  }
+  ```
+</ParamField>
+
+## Response
+
+<ResponseField name="matches" type="array">
+  Array of matched tweets with their corresponding market information
+  
+  <Expandable title="TweetMatch Object">
+    <ResponseField name="id" type="string">
+      The tweet ID from the request
+    </ResponseField>
+    
+    <ResponseField name="eventId" type="string">
+      The ID of the matched prediction market event
+    </ResponseField>
+    
+    <ResponseField name="confidence" type="number">
+      Confidence score for the match (0.0 to 1.0). Higher values indicate stronger semantic similarity.
+    </ResponseField>
+    
+    <ResponseField name="markets" type="array">
+      Array of market objects associated with this event
+      
+      <Expandable title="MarketMatch Object">
+        <ResponseField name="marketId" type="string">
+          Unique Jupiter market identifier
+        </ResponseField>
+        
+        <ResponseField name="eventId" type="string">
+          The parent event ID
+        </ResponseField>
+        
+        <ResponseField name="title" type="string">
+          Market outcome description
+        </ResponseField>
+        
+        <ResponseField name="eventTitle" type="string">
+          Parent event title
+        </ResponseField>
+        
+        <ResponseField name="eventSubtitle" type="string">
+          Additional event context
+        </ResponseField>
+        
+        <ResponseField name="category" type="string">
+          Market category (e.g., "Politics", "Sports", "Crypto")
+        </ResponseField>
+        
+        <ResponseField name="imageUrl" type="string">
+          URL to the market's image asset
+        </ResponseField>
+        
+        <ResponseField name="buyYesPriceUsd" type="integer">
+          Current YES buy price in micro-USD (1,000,000 = $1.00)
+        </ResponseField>
+        
+        <ResponseField name="sellYesPriceUsd" type="integer">
+          Current YES sell price in micro-USD
+        </ResponseField>
+        
+        <ResponseField name="buyNoPriceUsd" type="integer">
+          Current NO buy price in micro-USD
+        </ResponseField>
+        
+        <ResponseField name="sellNoPriceUsd" type="integer">
+          Current NO sell price in micro-USD
+        </ResponseField>
+        
+        <ResponseField name="volume" type="integer">
+          Total trading volume in micro-USD
+        </ResponseField>
+        
+        <ResponseField name="closeTime" type="integer">
+          Unix timestamp when the market closes
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    
+    <ResponseField name="totalMarkets" type="integer">
+      Total number of markets for this event (may include markets not returned in the response)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="latencyMs" type="number">
+  Total processing time in milliseconds
+</ResponseField>
+
+## Example Request
+
+```bash
+curl -X POST https://api.seerum.ai/match \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tweets": [
+      {
+        "id": "1234567890",
+        "text": "Bitcoin just hit a new all-time high! Will it reach $150k by end of year?"
+      },
+      {
+        "id": "0987654321",
+        "text": "The election polls are tightening in the swing states"
+      }
+    ]
+  }'
+```
+
+## Example Response
+
+```json
+{
+  "matches": [
+    {
+      "id": "1234567890",
+      "eventId": "evt_bitcoin_150k",
+      "confidence": 0.87,
+      "markets": [
+        {
+          "marketId": "mkt_btc_150k_yes",
+          "eventId": "evt_bitcoin_150k",
+          "title": "Bitcoin reaches $150,000 by Dec 31, 2026",
+          "eventTitle": "Bitcoin Price Milestone",
+          "eventSubtitle": "Will BTC hit $150k?",
+          "category": "Crypto",
+          "imageUrl": "https://example.com/bitcoin.png",
+          "buyYesPriceUsd": 350000,
+          "sellYesPriceUsd": 340000,
+          "buyNoPriceUsd": 660000,
+          "sellNoPriceUsd": 650000,
+          "volume": 125000000000,
+          "closeTime": 1735689600
+        }
+      ],
+      "totalMarkets": 1
+    },
+    {
+      "id": "0987654321",
+      "eventId": "evt_election_2026",
+      "confidence": 0.92,
+      "markets": [
+        {
+          "marketId": "mkt_swing_state_pa",
+          "eventId": "evt_election_2026",
+          "title": "Democrats win Pennsylvania",
+          "eventTitle": "2026 Midterm Elections",
+          "eventSubtitle": "Swing State Outcomes",
+          "category": "Politics",
+          "imageUrl": "https://example.com/election.png",
+          "buyYesPriceUsd": 520000,
+          "sellYesPriceUsd": 510000,
+          "buyNoPriceUsd": 490000,
+          "sellNoPriceUsd": 480000,
+          "volume": 89000000000,
+          "closeTime": 1730851200
+        }
+      ],
+      "totalMarkets": 7
+    }
+  ],
+  "latencyMs": 342.5
+}
+```
+
+## Behavior Notes
+
+- **URL Stripping**: URLs are automatically removed from tweet text before embedding
+- **Minimum Length**: Tweets with less than 30 characters (after URL removal) are skipped
+- **Embedding Model**: Uses bge-base-en-v1.5 for semantic embeddings
+- **Reranking**: Optional cross-encoder reranking (gte-reranker-modernbert-base) improves match quality
+- **No Match**: If no matches are found, the `matches` array will be empty
+- **Confidence Threshold**: Only high-confidence matches are returned (typically > 0.7)
+
+## Error Responses
+
+If the request is malformed or an error occurs, you'll receive an appropriate HTTP status code:
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "tweets"],
+      "msg": "field required",
+      "type": "value_error.missing"
+    }
+  ]
+}
+```

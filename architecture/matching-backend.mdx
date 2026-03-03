@@ -1,0 +1,270 @@
+---
+title: Matching Backend
+description: FastAPI server with ONNX model serving for tweet-to-market matching
+---
+
+The matching backend is a Python FastAPI server that embeds tweets, matches them to prediction market events, and serves live prices.
+
+## Architecture
+
+```
+server/
+├── main.py                   # FastAPI app, all endpoints
+├── matcher.py                # Matching algorithm + market selection
+├── embedder.py               # BGE ONNX embedding model
+├── reranker.py               # GTE cross-encoder reranker
+├── access_db.py              # SQLite access code management
+├── generate_embeddings.py    # Script to generate event embeddings
+└── data/
+    ├── markets-snapshot.json # Market metadata (daily refresh)
+    ├── event-tickers.json    # Event ID list
+    ├── embedding-texts.json  # Event descriptions for reranker
+    ├── event-embeddings.npy  # Pre-computed embeddings (N x 768)
+    ├── model.onnx           # BGE model (gitignored)
+    ├── reranker-model.onnx  # GTE model (gitignored)
+    └── access_codes.db      # SQLite database
+```
+
+## API Endpoints
+
+| Endpoint | Method | Purpose |
+|----------|--------|----------|
+| `/match` | POST | Match a batch of tweets to prediction market events |
+| `/prices` | POST | Fetch live prices for up to 6 market IDs from Jupiter |
+| `/market/{marketId}` | GET | Get details for a single market |
+| `/validate-access` | POST | Validate an invite code (atomic increment) |
+| `/health` | GET | Health check (event count, model info) |
+| `/reload` | POST | Hot-reload market data without restart |
+| `/admin` | GET | Admin dashboard for managing access codes |
+
+## Core Flow
+
+### 1. Embedding Tweets
+
+When tweets arrive via `POST /match`:
+
+```python
+# server/main.py:105
+@app.post("/match", response_model=MatchResponse)
+async def match_tweets(req: MatchRequest):
+    texts = [clean_tweet_text(t.text) for t in req.tweets]
+    
+    # Skip tweets < 30 chars after cleaning
+    valid = [(i, tid, txt) for i, (tid, txt) in enumerate(zip(tweet_ids, texts)) 
+             if len(txt) >= MIN_TEXT_LENGTH]
+    
+    valid_texts = [txt for _, _, txt in valid]
+    tweet_embeddings = embedder.embed_batch(valid_texts)  # (batch_size, 768)
+```
+
+**Text cleaning** (server/main.py:100):
+```python
+URL_RE = re.compile(r"https?://\S+|\S+\.\S+/\S+")
+def clean_tweet_text(text: str) -> str:
+    return URL_RE.sub("", text).strip()
+```
+
+### 2. Matching Algorithm
+
+For each tweet embedding, the matcher finds the best event:
+
+```python
+# server/main.py:125
+for j, (_, tweet_id, text) in enumerate(valid):
+    embedding = tweet_embeddings[j]
+    result = matcher.match(embedding, tweet_text=text)
+    if result:
+        matches.append(TweetMatch(
+            id=tweet_id,
+            eventId=result["eventId"],
+            confidence=result["confidence"],
+            markets=[MarketMatch(**m) for m in result["markets"]],
+        ))
+```
+
+See [Matching Algorithm](/architecture/matching-algorithm) for detailed flow.
+
+### 3. Live Prices
+
+The `/prices` endpoint fetches fresh prices from Jupiter for up to 6 markets:
+
+```python
+# server/main.py:162
+@app.post("/prices")
+async def get_live_prices(req: PricesRequest):
+    ids = req.marketIds[:6]  # Hard limit: 6 markets
+    
+    async def fetch_one(client: httpx.AsyncClient, market_id: str):
+        resp = await client.get(
+            f"{JUP_API}/markets/{market_id}",
+            headers={"x-api-key": JUP_API_KEY},
+            timeout=5.0,
+        )
+        # Extract pricing.buyYesPriceUsd, buyNoPriceUsd, volume
+    
+    async with httpx.AsyncClient() as client:
+        results = await asyncio.gather(*(fetch_one(client, mid) for mid in ids))
+    
+    return {"prices": prices}
+```
+
+**Concurrent fetches**: Uses `asyncio.gather` to fetch all 6 markets in parallel.
+
+### 4. Hot Reload
+
+The `/reload` endpoint reloads market data + embeddings without restarting the server:
+
+```python
+# server/main.py:200
+@app.post("/reload")
+async def reload_data(request: Request):
+    global matcher
+    new_matcher = Matcher(reranker=reranker)  # Loads fresh data
+    old_count = matcher.num_events
+    matcher = new_matcher
+    return {
+        "status": "ok",
+        "previousEvents": old_count,
+        "newEvents": matcher.num_events,
+    }
+```
+
+This is called automatically after the daily data pipeline runs.
+
+## Model Loading
+
+### Embedder (BGE)
+
+```python
+# server/embedder.py:15
+class Embedder:
+    def __init__(self):
+        model_path = os.path.join(DATA_DIR, "model.onnx")
+        if not os.path.exists(model_path):
+            self._download_model(model_path)  # Downloads from HuggingFace Hub
+        
+        self.session = ort.InferenceSession(
+            model_path,
+            providers=["CPUExecutionProvider"],
+        )
+        self.tokenizer = Tokenizer.from_pretrained("BAAI/bge-base-en-v1.5")
+        self.tokenizer.enable_padding(length=128)
+        self.tokenizer.enable_truncation(max_length=128)
+```
+
+**Auto-download**: If `model.onnx` doesn't exist, it's downloaded from HuggingFace Hub on first init.
+
+### Reranker (GTE)
+
+```python
+# server/reranker.py:18
+class Reranker:
+    def __init__(self):
+        model_path = os.path.join(DATA_DIR, "reranker-model.onnx")
+        if not os.path.exists(model_path):
+            self._download_model(model_path)
+        
+        self.session = ort.InferenceSession(
+            model_path,
+            providers=["CPUExecutionProvider"],
+        )
+        self.tokenizer = Tokenizer.from_pretrained("Alibaba-NLP/gte-reranker-modernbert-base")
+```
+
+**Graceful fallback** (server/main.py:47):
+```python
+try:
+    reranker = Reranker()
+    print("[MAIN] Cross-encoder reranker loaded")
+except Exception as e:
+    print(f"[MAIN] Reranker unavailable, falling back to cosine-sim only: {e}")
+    reranker = None
+```
+
+If the reranker model fails to load, the system falls back to cosine-only matching with threshold 0.75.
+
+## Access Code Management
+
+The backend manages invite codes in a SQLite database:
+
+```python
+# server/main.py:223
+@app.post("/validate-access")
+async def validate_access(req: ValidateAccessRequest):
+    code = req.code.strip()
+    if not code:
+        return {"valid": False, "reason": "not_found"}
+    valid, reason = access_db.validate_code(code)  # Atomic increment
+    return {"valid": valid, "reason": reason}
+```
+
+**Database schema** (server/access_db.py):
+- `code` (TEXT PRIMARY KEY)
+- `max_uses` (INTEGER, 0 = unlimited)
+- `current_uses` (INTEGER)
+- `active` (BOOLEAN)
+- `created_at` (TIMESTAMP)
+
+**Validation logic**:
+1. Check if code exists and is active
+2. Atomically increment `current_uses`
+3. Return `invalid` if `current_uses >= max_uses` (and max_uses > 0)
+
+## Admin Dashboard
+
+The `/admin` endpoint serves an HTML dashboard for managing access codes:
+- View all codes (usage stats, active/inactive)
+- Create new codes
+- Update max uses or deactivate codes
+- Reset usage counter
+- Delete codes
+
+**Authentication**: Admin endpoints require a bearer token obtained via `/admin/login` with password.
+
+## Deployment
+
+The backend runs on **api.seerum.ai** via PM2:
+
+```bash
+# PM2 config (ecosystem.config.cjs)
+module.exports = {
+  apps: [
+    {
+      name: 'python-backend',
+      script: 'uvicorn',
+      args: 'main:app --host 0.0.0.0 --port 8000',
+      cwd: './server',
+      interpreter: 'python3',
+    },
+  ],
+};
+```
+
+Start with:
+```bash
+pm2 start ecosystem.config.cjs
+```
+
+## Performance
+
+| Metric | Value |
+|--------|-------|
+| Embedding time | ~50-100ms for 15 tweets |
+| Cosine similarity | ~1-2ms (single matrix multiply) |
+| Reranking time | ~20-40ms for 8 candidates |
+| Total latency | ~150-300ms end-to-end |
+| Events indexed | 1,300+ |
+| ONNX model size | ~200MB (BGE) + ~100MB (GTE) |
+
+<Info>
+ONNX Runtime on CPU is ~400MB smaller than the full PyTorch stack and provides similar inference speed for small batches.
+</Info>
+
+## Key Files
+
+- `server/main.py:105` — `/match` endpoint
+- `server/main.py:162` — `/prices` endpoint  
+- `server/main.py:200` — `/reload` endpoint
+- `server/embedder.py:50` — Batch embedding
+- `server/matcher.py:60` — Matching algorithm
+- `server/reranker.py:52` — Cross-encoder scoring

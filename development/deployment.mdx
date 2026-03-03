@@ -1,0 +1,564 @@
+---
+title: Production Deployment
+description: Deploy Priced to production with PM2 process management
+---
+
+This guide covers deploying Priced to a production server using PM2 for process management, including the backend, actions server, and automated daily data syncs.
+
+## Prerequisites
+
+Before deploying, ensure your server has:
+
+- **Ubuntu 20.04+** or similar Linux distribution
+- **Node.js 18+** installed
+- **Python 3.10+** installed
+- **PM2** installed globally: `npm install -g pm2`
+- **Nginx** or **Caddy** for reverse proxy (recommended)
+- **At least 2GB RAM** (4GB+ recommended for 2+ workers)
+
+## PM2 Configuration
+
+Priced uses PM2 to manage three processes:
+
+1. **python-backend** - FastAPI matching server (port 8000)
+2. **actions-server** - Next.js Solana Blinks server (port 3000)
+3. **jupiter-sync-cron** - Daily market data sync (6 AM UTC)
+
+### ecosystem.config.cjs
+
+```javascript
+module.exports = {
+    apps: [
+        {
+            name: "actions-server",
+            script: "npm",
+            args: "run start",
+            cwd: "./actions-server",
+            env: {
+                PORT: 3000,
+                NODE_ENV: "production",
+            }
+        },
+        {
+            name: "python-backend",
+            script: "venv/bin/uvicorn",
+            args: "main:app --host 0.0.0.0 --port 8000",
+            cwd: "./server",
+            interpreter: "none"
+        },
+        {
+            name: "jupiter-sync-cron",
+            script: "npm",
+            args: "run sync",
+            cwd: ".",
+            instances: 1,
+            autorestart: false,
+            cron_restart: "0 6 * * *", // daily at 6 AM UTC
+            watch: false
+        }
+    ]
+};
+```
+
+### Key Configuration Options
+
+**actions-server:**
+- Runs Next.js production server (`npm run start`)
+- Must run `npm run build` in `actions-server/` before starting
+- Listens on port 3000
+
+**python-backend:**
+- Runs uvicorn directly via virtual environment (`venv/bin/uvicorn`)
+- `interpreter: "none"` - PM2 doesn't wrap the script (uvicorn is already executable)
+- Listens on port 8000
+
+**jupiter-sync-cron:**
+- `autorestart: false` - Exits after each sync (not a long-running process)
+- `cron_restart: "0 6 * * *"` - Triggers daily at 6 AM UTC
+- `watch: false` - Doesn't watch for file changes
+
+<Note>
+  The cron job runs `npm run sync` which fetches markets and regenerates embeddings.
+</Note>
+
+## Deployment Steps
+
+<Steps>
+  <Step title="Clone repository">
+    ```bash
+    git clone https://github.com/yourusername/priced.git
+    cd priced
+    ```
+  </Step>
+
+  <Step title="Set environment variables">
+    Create `/etc/environment` or `~/.bashrc` entries:
+    
+    ```bash
+    export JUP_API_KEY="your-jupiter-api-key"
+    export ADMIN_PASSWORD="your-secure-admin-password"
+    export NODE_ENV="production"
+    ```
+    
+    Or create a `.env` file in project root (not committed to git):
+    ```
+    JUP_API_KEY=your-key
+    ADMIN_PASSWORD=secure-password
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    # Extension (not needed for server deployment)
+    # cd extension && npm install
+    
+    # Actions server
+    cd actions-server
+    npm install
+    npm run build
+    cd ..
+    
+    # Python backend
+    cd server
+    python3 -m venv venv
+    source venv/bin/activate
+    pip install -r requirements.txt
+    cd ..
+    ```
+  </Step>
+
+  <Step title="Run initial data sync">
+    ```bash
+    npm run sync
+    ```
+    
+    This populates `server/data/` with market data and embeddings.
+    
+    <Warning>
+      The backend will fail to start if data files are missing.
+    </Warning>
+  </Step>
+
+  <Step title="Start all services with PM2">
+    ```bash
+    pm2 start ecosystem.config.cjs
+    ```
+    
+    Output:
+    ```
+    ┌─────┬──────────────────────┬──────────┬─────────┐
+    │ id  │ name                  │ status  │ restart │
+    ├─────┼──────────────────────┼──────────┼─────────┤
+    │ 0   │ actions-server        │ online  │ 0       │
+    │ 1   │ python-backend        │ online  │ 0       │
+    │ 2   │ jupiter-sync-cron     │ stopped │ 0       │
+    └─────┴──────────────────────┴──────────┴─────────┘
+    ```
+    
+    <Note>
+      `jupiter-sync-cron` shows as "stopped" until the first cron trigger at 6 AM UTC.
+    </Note>
+  </Step>
+
+  <Step title="Save PM2 configuration">
+    Make PM2 restart on system reboot:
+    
+    ```bash
+    pm2 save
+    pm2 startup
+    ```
+    
+    Follow the instructions to enable startup script.
+  </Step>
+
+  <Step title="Configure reverse proxy (optional but recommended)">
+    See [Reverse Proxy Setup](#reverse-proxy-setup) below.
+  </Step>
+</Steps>
+
+## PM2 Process Management
+
+### View Process Status
+
+```bash
+pm2 status
+```
+
+### View Logs
+
+```bash
+# All logs
+pm2 logs
+
+# Specific service
+pm2 logs python-backend
+pm2 logs actions-server
+pm2 logs jupiter-sync-cron
+
+# Last 100 lines
+pm2 logs --lines 100
+```
+
+### Restart Services
+
+```bash
+# Restart all
+pm2 restart all
+
+# Restart specific service
+pm2 restart python-backend
+```
+
+### Stop Services
+
+```bash
+# Stop all
+pm2 stop all
+
+# Stop specific service
+pm2 stop python-backend
+```
+
+### Delete Services
+
+```bash
+# Remove from PM2
+pm2 delete all
+pm2 delete python-backend
+```
+
+### Monitor Resources
+
+```bash
+pm2 monit
+```
+
+Shows real-time CPU and memory usage.
+
+## Reverse Proxy Setup
+
+Use nginx or Caddy to proxy requests to the backend and actions server.
+
+### nginx Configuration
+
+Create `/etc/nginx/sites-available/priced`:
+
+```nginx
+# Backend API (api.seerum.ai)
+server {
+    listen 80;
+    server_name api.seerum.ai;
+
+    # Python backend
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Actions server (Solana Blinks)
+    location /api/actions/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Enable and reload:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/priced /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+### Caddy Configuration
+
+Create `Caddyfile`:
+
+```
+api.seerum.ai {
+    # Python backend
+    reverse_proxy / localhost:8000
+    
+    # Actions server
+    reverse_proxy /api/actions/* localhost:3000
+}
+```
+
+Start Caddy:
+
+```bash
+caddy run
+```
+
+<Note>
+  Caddy automatically provisions SSL certificates via Let's Encrypt.
+</Note>
+
+## SSL/TLS Configuration
+
+### Using Certbot (nginx)
+
+```bash
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d api.seerum.ai
+```
+
+### Using Caddy
+
+Caddy handles SSL automatically. No additional configuration needed.
+
+## Monitoring and Alerts
+
+### Health Check Endpoint
+
+```bash
+curl https://api.seerum.ai/health
+```
+
+Response:
+```json
+{
+  "status": "ok",
+  "source": "jupiter",
+  "model": "bge-base-en-v1.5",
+  "events": 1337
+}
+```
+
+### Set Up Monitoring
+
+**Option 1: Simple cron health check**
+
+```bash
+crontab -e
+```
+
+Add:
+```
+*/5 * * * * curl -f https://api.seerum.ai/health || echo "Backend down" | mail -s "Priced Alert" admin@example.com
+```
+
+**Option 2: PM2 Plus (paid)**
+
+Register at pm2.io and link:
+
+```bash
+pm2 link YOUR_SECRET_KEY YOUR_PUBLIC_KEY
+```
+
+Provides:
+- Real-time metrics
+- Error tracking
+- Email/Slack alerts
+
+**Option 3: Uptime monitoring (free)**
+
+Use external services:
+- [UptimeRobot](https://uptimerobot.com) - Free tier: 50 monitors
+- [Pingdom](https://pingdom.com) - Free tier: 10 monitors
+- [Better Uptime](https://betteruptime.com) - Generous free tier
+
+## Server Requirements
+
+### Minimum Specs
+
+- **CPU:** 2 cores
+- **RAM:** 2GB (4GB recommended)
+- **Storage:** 10GB SSD
+- **Bandwidth:** 1TB/month
+
+### Recommended Specs (production)
+
+- **CPU:** 4 cores
+- **RAM:** 8GB
+- **Storage:** 20GB SSD
+- **Bandwidth:** 2TB/month
+
+### Memory Breakdown
+
+| Process | RAM Usage |
+|---------|----------|
+| python-backend | ~800MB (ONNX models) |
+| actions-server | ~200MB (Next.js) |
+| jupiter-sync-cron | ~300MB (during sync) |
+| OS + nginx | ~500MB |
+| **Total** | **~2GB** |
+
+<Note>
+  With 4 uvicorn workers, backend uses ~3GB RAM (800MB × 4 workers).
+</Note>
+
+## Scaling Considerations
+
+### Horizontal Scaling
+
+Run multiple backend instances behind a load balancer:
+
+```javascript
+{
+  name: "python-backend",
+  script: "venv/bin/uvicorn",
+  args: "main:app --host 0.0.0.0 --port 8000",
+  instances: 4, // PM2 cluster mode
+  exec_mode: "cluster"
+}
+```
+
+### Vertical Scaling
+
+Increase uvicorn workers:
+
+```javascript
+{
+  name: "python-backend",
+  script: "venv/bin/uvicorn",
+  args: "main:app --host 0.0.0.0 --port 8000 --workers 4"
+}
+```
+
+### Database for Access Codes
+
+Replace SQLite with PostgreSQL for multi-instance support:
+
+```python
+# server/access_db.py
+import psycopg2
+
+conn = psycopg2.connect(
+    host="localhost",
+    database="priced",
+    user="priced_user",
+    password="password"
+)
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="PM2 processes keep restarting">
+    Check logs for errors:
+    
+    ```bash
+    pm2 logs python-backend --lines 50
+    ```
+    
+    Common causes:
+    - Missing environment variables
+    - Missing data files (`npm run sync`)
+    - Port already in use (`lsof -i :8000`)
+  </Accordion>
+
+  <Accordion title="Cron job not running">
+    Verify cron schedule:
+    
+    ```bash
+    pm2 info jupiter-sync-cron
+    ```
+    
+    Check `cron_restart` field. Manually trigger:
+    ```bash
+    pm2 restart jupiter-sync-cron
+    ```
+  </Accordion>
+
+  <Accordion title="High memory usage">
+    Check per-process memory:
+    
+    ```bash
+    pm2 monit
+    ```
+    
+    If backend is using >2GB:
+    - Reduce uvicorn workers
+    - Use quantized ONNX models
+    - Add swap space
+  </Accordion>
+
+  <Accordion title="nginx 502 Bad Gateway">
+    Backend not running or wrong port. Check:
+    
+    ```bash
+    pm2 status python-backend
+    curl http://localhost:8000/health
+    ```
+    
+    If down, restart:
+    ```bash
+    pm2 restart python-backend
+    ```
+  </Accordion>
+
+  <Accordion title="SSL certificate renewal fails">
+    For Certbot, ensure port 80 is open:
+    
+    ```bash
+    sudo ufw allow 80
+    sudo certbot renew --dry-run
+    ```
+    
+    For Caddy, check logs:
+    ```bash
+    caddy logs
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Backup Strategy
+
+### Database Backups
+
+```bash
+# Backup access codes DB
+cp server/data/access_codes.db /backup/access_codes_$(date +%F).db
+```
+
+### Configuration Backups
+
+```bash
+# Backup PM2 config
+pm2 save
+cp ~/.pm2/dump.pm2 /backup/pm2_$(date +%F).dump
+```
+
+### Automated Backups
+
+```bash
+crontab -e
+```
+
+Add:
+```
+0 3 * * * /path/to/backup-script.sh
+```
+
+Example `backup-script.sh`:
+```bash
+#!/bin/bash
+DATE=$(date +%F)
+cp ~/priced/server/data/access_codes.db /backup/access_codes_$DATE.db
+find /backup -name "access_codes_*.db" -mtime +30 -delete
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Data Sync" icon="arrow-rotate-right" href="/development/data-sync">
+    Optimize the daily sync pipeline
+  </Card>
+  <Card title="Environment Variables" icon="key" href="/development/environment-variables">
+    Configure production secrets
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    Backend architecture and tuning
+  </Card>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Submit infrastructure improvements
+  </Card>
+</CardGroup>

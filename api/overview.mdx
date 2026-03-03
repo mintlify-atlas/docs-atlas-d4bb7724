@@ -1,0 +1,79 @@
+---
+title: 'API Overview'
+description: 'Introduction to the Priced API for matching tweets to prediction markets'
+---
+
+## Introduction
+
+The Priced API enables you to match tweets to relevant prediction market events on Jupiter, fetch live market prices, and validate access codes. All endpoints are publicly accessible unless otherwise specified.
+
+## Base URL
+
+```
+https://api.seerum.ai
+```
+
+## Authentication
+
+Most endpoints do not require authentication. Admin endpoints require Bearer token authentication, but these are not documented in the public API reference.
+
+## Rate Limiting
+
+The API does not currently enforce strict rate limits, but please use it responsibly. For high-volume applications, contact the team.
+
+## Response Format
+
+All responses are returned in JSON format. Successful responses return a 200 status code with the relevant data. Error responses include an error message and appropriate HTTP status code.
+
+## Common Headers
+
+```
+Content-Type: application/json
+```
+
+## CORS
+
+The API supports Cross-Origin Resource Sharing (CORS) and can be accessed from any origin.
+
+## Available Endpoints
+
+<CardGroup cols={2}>
+  <Card title="Match Tweets" icon="magnifying-glass" href="/api/match">
+    Match tweets to prediction market events using semantic similarity
+  </Card>
+  <Card title="Get Prices" icon="dollar-sign" href="/api/prices">
+    Fetch live market prices from Jupiter for specific markets
+  </Card>
+  <Card title="Validate Access" icon="shield-check" href="/api/validate-access">
+    Validate access codes for gated features
+  </Card>
+  <Card title="Get Market" icon="chart-line" href="/api/market">
+    Retrieve detailed information about a specific market
+  </Card>
+</CardGroup>
+
+## Data Source
+
+All market data is sourced from **Jupiter Prediction Markets** API. Priced adds semantic matching capabilities on top of Jupiter's market data.
+
+## Embedding Model
+
+The matching engine uses the **bge-base-en-v1.5** embedding model with an optional **gte-reranker-modernbert-base** cross-encoder for improved accuracy.
+
+## Health Check
+
+```bash
+curl https://api.seerum.ai/health
+```
+
+Returns API status, model information, and the number of events currently indexed:
+
+```json
+{
+  "status": "ok",
+  "source": "jupiter",
+  "model": "bge-base-en-v1.5",
+  "reranker": "gte-reranker-modernbert-base",
+  "events": 1247
+}
+```

@@ -1,0 +1,277 @@
+---
+title: Environment Variables
+description: Configure Priced with environment variables for API keys and authentication
+---
+
+Priced uses environment variables to configure API access, authentication, and feature flags. This page documents all available environment variables.
+
+## Required Variables
+
+### JUP_API_KEY
+
+**Used by:** Python backend, data sync script  
+**Default:** `5f6da690-eb02-4aed-858b-3c034f0b490d` (demo key)
+
+API key for Jupiter Prediction Markets API. Required for:
+- Fetching live market prices (`POST /prices`)
+- Syncing market data (`npm run sync`)
+- Creating trade orders (actions server)
+
+```bash
+export JUP_API_KEY="your-jupiter-api-key-here"
+```
+
+<Warning>
+  The demo key has rate limits. For production use, request your own API key from Jupiter.
+</Warning>
+
+**Where it's used:**
+- `server/main.py:29` - FastAPI backend
+- `scripts/ingest-jupiter.ts:10` - Market ingestion
+
+## Optional Variables
+
+### ADMIN_PASSWORD
+
+**Used by:** Python backend  
+**Default:** `admin`
+
+Password for accessing the admin dashboard at `/admin`. Used to manage invite codes.
+
+```bash
+export ADMIN_PASSWORD="your-secure-password"
+```
+
+**Endpoints protected:**
+- `GET /admin` - Admin dashboard HTML
+- `POST /admin/login` - Generate auth token
+- `GET /admin/api/codes` - List all invite codes
+- `POST /admin/api/codes` - Create new code
+- `PATCH /admin/api/codes/{code}` - Update code
+- `DELETE /admin/api/codes/{code}` - Delete code
+
+**Usage in code:**
+```python
+# server/main.py:31
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+```
+
+<Note>
+  Admin tokens are stored in-memory and reset on server restart.
+</Note>
+
+### NODE_ENV
+
+**Used by:** Actions server  
+**Default:** `development`
+
+Controls build mode for the Next.js actions server.
+
+```bash
+export NODE_ENV="production"
+```
+
+**Values:**
+- `development` - Hot reload, verbose logging
+- `production` - Optimized build, minimal logging
+
+**Where it's used:**
+- `ecosystem.config.cjs:10` - PM2 deployment
+
+### PORT
+
+**Used by:** Actions server  
+**Default:** `3000`
+
+Port for the Solana Blinks actions server.
+
+```bash
+export PORT=3000
+```
+
+**Where it's used:**
+- `ecosystem.config.cjs:9` - PM2 configuration
+
+## Setting Environment Variables
+
+### Local Development
+
+For local development, export variables in your shell:
+
+<CodeGroup>
+```bash macOS/Linux
+export JUP_API_KEY="your-key"
+export ADMIN_PASSWORD="secure-password"
+```
+
+```bash Windows (PowerShell)
+$env:JUP_API_KEY="your-key"
+$env:ADMIN_PASSWORD="secure-password"
+```
+
+```bash Windows (CMD)
+set JUP_API_KEY=your-key
+set ADMIN_PASSWORD=secure-password
+```
+</CodeGroup>
+
+### Persistent Configuration
+
+Add to your shell profile for persistence:
+
+<CodeGroup>
+```bash ~/.bashrc or ~/.zshrc
+# Priced Configuration
+export JUP_API_KEY="your-jupiter-api-key"
+export ADMIN_PASSWORD="your-admin-password"
+```
+
+```bash .env (not in repo)
+JUP_API_KEY=your-jupiter-api-key
+ADMIN_PASSWORD=your-admin-password
+```
+</CodeGroup>
+
+<Warning>
+  Never commit `.env` files with real API keys to version control.
+</Warning>
+
+### Production Deployment
+
+For PM2 deployment, set variables in `ecosystem.config.cjs`:
+
+```javascript ecosystem.config.cjs
+module.exports = {
+  apps: [
+    {
+      name: "python-backend",
+      script: "venv/bin/uvicorn",
+      cwd: "./server",
+      env: {
+        JUP_API_KEY: process.env.JUP_API_KEY,
+        ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+      },
+    },
+  ],
+};
+```
+
+Then set system-level variables:
+
+```bash
+sudo nano /etc/environment
+```
+
+Add:
+```
+JUP_API_KEY="your-key"
+ADMIN_PASSWORD="your-password"
+```
+
+## Variable Priority
+
+Priced loads environment variables in this order (later sources override earlier ones):
+
+1. **Shell environment** - `export VAR=value`
+2. **Inline** - `JUP_API_KEY=xyz npm run sync`
+3. **Default values** - Hardcoded in source files
+
+## Security Best Practices
+
+<Steps>
+  <Step title="Use strong passwords">
+    Generate secure admin passwords:
+    ```bash
+    openssl rand -hex 32
+    ```
+  </Step>
+
+  <Step title="Restrict API key scope">
+    Request read-only Jupiter API keys for development
+  </Step>
+
+  <Step title="Never commit secrets">
+    Add `.env` to `.gitignore`:
+    ```
+    .env
+    .env.local
+    .env.production
+    ```
+  </Step>
+
+  <Step title="Rotate keys regularly">
+    Change API keys every 90 days in production
+  </Step>
+</Steps>
+
+## Verifying Configuration
+
+Check if variables are loaded correctly:
+
+```bash
+curl http://localhost:8000/health
+```
+
+Response:
+```json
+{
+  "status": "ok",
+  "source": "jupiter",
+  "model": "bge-base-en-v1.5",
+  "events": 1337
+}
+```
+
+If `events` is 0, run `npm run sync` to load market data.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Backend can't fetch prices">
+    Check JUP_API_KEY is set:
+    ```bash
+    echo $JUP_API_KEY
+    ```
+    
+    Test API access:
+    ```bash
+    curl -H "x-api-key: $JUP_API_KEY" \
+      https://api.jup.ag/prediction/v1/events?start=0&end=1
+    ```
+  </Accordion>
+
+  <Accordion title="Admin dashboard returns 401">
+    Verify ADMIN_PASSWORD matches:
+    ```bash
+    echo $ADMIN_PASSWORD
+    ```
+    
+    Restart backend after changing password:
+    ```bash
+    # Server reads env vars on startup
+    pkill -f uvicorn
+    uvicorn main:app --reload
+    ```
+  </Accordion>
+
+  <Accordion title="Data sync fails with rate limit">
+    The default JUP_API_KEY has rate limits. The sync script includes exponential backoff.
+    
+    Wait and retry:
+    ```bash
+    sleep 60
+    npm run sync
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Local Setup" icon="laptop-code" href="/development/local-setup">
+    Complete local development environment setup
+  </Card>
+  <Card title="Data Sync" icon="arrow-rotate-right" href="/development/data-sync">
+    Configure the market data sync pipeline
+  </Card>
+</CardGroup>

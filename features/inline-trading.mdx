@@ -1,0 +1,270 @@
+---
+title: 'Inline Trading'
+description: 'Trade prediction markets directly from tweets with Solana Blinks'
+icon: 'bolt'
+---
+
+When Priced finds a matching market for a tweet, it displays an interactive trading card directly below the tweet. You can trade instantly without leaving X/Twitter.
+
+## Market Cards
+
+Market cards appear below relevant tweets showing real-time YES/NO probabilities and trade buttons.
+
+### Binary Markets (Single Outcome)
+
+For simple YES/NO markets, the collapsed card shows the probability split:
+
+```typescript
+// From market-bar.ts:183-191
+<div class="predict-bar-collapsed">
+  <span class="predict-dot">●</span>
+  <span class="predict-market-title">${esc(displayTitle)}</span>
+  <span class="predict-prices">
+    ${prob ? `<span class="predict-yes">YES ${prob.yes}%</span>` : ""}
+    ${prob ? `<span class="predict-no">NO ${prob.no}%</span>` : ""}
+  </span>
+  <span class="predict-expand-arrow">▲</span>
+</div>
+```
+
+<Steps>
+  <Step title="Collapsed View">
+    Shows the event title and current YES/NO probability percentages. Click to expand for trading options.
+  </Step>
+  
+  <Step title="Expanded View">
+    Displays "Buy YES" and "Buy NO" buttons with prices in cents. Clicking a button opens the Solana Blink.
+  </Step>
+</Steps>
+
+### Multi-Outcome Markets
+
+For events with multiple outcomes (e.g., "Who will win the election?"):
+
+```typescript
+// From market-bar.ts:223-236
+<div class="predict-outcome-row" data-market-id="${m.marketId}">
+  <span class="predict-outcome-name">${esc(m.title)}</span>
+  <span class="predict-outcome-pct">${pct}</span>
+  <div class="predict-outcome-actions">
+    <a class="predict-pill-yes" href="${yesUrl}" target="_blank">
+      Yes ${yesFmt !== null ? `${yesFmt}¢` : ""}
+    </a>
+    <a class="predict-pill-no" href="${noUrl}" target="_blank">
+      No ${noFmt}¢
+    </a>
+  </div>
+</div>
+```
+
+- Lists up to 6 outcomes sorted by uncertainty (closest to 50/50)
+- Each outcome has individual YES/NO trade buttons
+- Shows total outcome count (e.g., "8 outcomes")
+
+<Info>
+Markets are prioritized by their distance from 50% probability. A 48% market is more interesting to trade than a 12% market.
+</Info>
+
+## YES/NO Probability Display
+
+Prices are converted from micro-USD to probabilities:
+
+```typescript
+// From market-bar.ts:323-328
+function formatProbability(
+  buyYes: number | null | undefined, 
+  buyNo: number | null | undefined
+): { yes: string; no: string } | null {
+  if (!buyYes || !buyNo) return null;
+  const yPct = Math.round(buyYes / (buyYes + buyNo) * 100);
+  const nPct = 100 - yPct;
+  return { yes: String(yPct), no: String(nPct) };
+}
+```
+
+### Price Formatting
+
+| Backend Format | Display Format | Example |
+|---------------|----------------|----------|
+| 650,000 micro-USD | 65% / 65¢ | YES 65% |
+| 350,000 micro-USD | 35% / 35¢ | NO 35% |
+| 500,000 micro-USD | 50% / 50¢ | 50/50 odds |
+
+<Note>
+Jupiter prices are in micro-USD (1,000,000 = $1.00). The extension converts these to cents for display: `cents = Math.round(microUsd / 10000)`
+</Note>
+
+## How Solana Blinks Enable One-Click Trading
+
+Solana Blinks (Blockchain Links) let users sign transactions directly from any website without navigating to a separate dApp.
+
+### What is a Blink?
+
+A Blink is a special URL that implements the [Solana Actions protocol](https://solana.com/docs/advanced/actions). When clicked, it:
+
+1. Fetches transaction metadata from an Actions server
+2. Shows a confirmation dialog with trade details
+3. Prompts the user to sign with their wallet
+4. Submits the signed transaction to Solana
+
+### Blink URL Structure
+
+```typescript
+// From market-bar.ts:178-180
+const blinkBase = `${ACTIONS_SERVER_URL}/api/actions/trade/${market.marketId}`;
+const yesUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(
+  blinkBase + "?amount=2000000&side=yes"
+)}`;
+```
+
+**Components**:
+- `dial.to` - Blink client that handles the protocol
+- `solana-action:` - URL scheme prefix
+- Action URL - Points to the Actions server endpoint
+- Query params - `amount` (micro-USDC) and `side` (yes/no)
+
+<Info>
+Default trade amount is $2 USDC (2,000,000 micro-USDC). Users can enter custom amounts in the Blink confirmation dialog.
+</Info>
+
+## Trade Flow: Card to Transaction
+
+<Steps>
+  <Step title="User clicks 'Buy YES 65¢' button">
+    The extension opens a dial.to Blink URL in a new tab.
+  </Step>
+  
+  <Step title="Blink client fetches action metadata">
+    ```
+    GET /api/actions/trade/{marketId}
+    ```
+    Returns the market title, description, and available buttons.
+  </Step>
+  
+  <Step title="User confirms trade amount">
+    The Blink shows a confirmation dialog with market details and a $2 default amount (editable).
+  </Step>
+  
+  <Step title="Actions server creates transaction">
+    ```
+    POST /api/actions/trade/{marketId}?amount=2000000&side=yes
+    ```
+    The server calls Jupiter's API to create a limit order and returns a serialized transaction.
+  </Step>
+  
+  <Step title="User signs with wallet">
+    The Blink prompts the user to sign the transaction with Phantom, Backpack, or another Solana wallet.
+  </Step>
+  
+  <Step title="Transaction submitted to Solana">
+    The signed transaction is broadcast to the network. Jupiter keepers fill the order (typically within seconds).
+  </Step>
+  
+  <Step title="Position appears in portfolio">
+    Once confirmed, the position shows up in your [portfolio dashboard](/features/portfolio-tracking) at priced.seerum.ai/portfolio.
+  </Step>
+</Steps>
+
+## Live Price Refresh
+
+When you expand a market card, fresh prices are fetched from Jupiter:
+
+```typescript
+// From market-bar.ts:73-78
+const lastFetch = parseInt(bar.dataset.pricesAt || "0", 10);
+if (Date.now() - lastFetch > 10_000) {
+  refreshPrices(bar, isBinary, apiClient);
+}
+```
+
+- **Debounce**: 10 seconds between refreshes per card
+- **Endpoint**: `POST /prices` with up to 6 market IDs
+- **Animation**: Updated prices flash briefly with CSS animation
+
+<Warning>
+Prices shown are "buy" prices (what you pay to acquire a position). Actual fill prices may vary slightly based on market depth and slippage.
+</Warning>
+
+## Virtual Scroll Handling
+
+X/Twitter uses virtual scrolling to improve performance, which can detach tweet elements from the DOM. Priced handles this:
+
+```typescript
+// From market-bar.ts:287-288, 298-307
+const target = tweetElement.isConnected ? tweetElement : refindTweet(tweetElement);
+
+function refindTweet(staleElement: HTMLElement): HTMLElement | null {
+  const staleText = staleElement.querySelector('[data-testid="tweetText"]')?.textContent?.trim();
+  if (!staleText) return null;
+
+  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  for (const article of articles) {
+    const text = article.querySelector('[data-testid="tweetText"]')?.textContent?.trim();
+    if (text === staleText) return article as HTMLElement;
+  }
+  return null;
+}
+```
+
+If a stored tweet reference becomes stale, the extension re-finds it by matching text content against live DOM nodes.
+
+## Market Metadata Display
+
+Cards show additional context when available:
+
+```typescript
+// From market-bar.ts:36-39
+const closeDisplay = market.closeTime ? formatCloseTime(market.closeTime) : null;
+const volume = market.volume ? formatVolume(market.volume) : null;
+const metaParts: string[] = [];
+if (volume) metaParts.push(`Vol: ${volume}`);
+if (closeDisplay) metaParts.push(closeDisplay);
+```
+
+**Displayed metadata**:
+- **Volume** - Total USD traded (e.g., "Vol: $12.5K")
+- **Close time** - When the market resolves (e.g., "Closes in 5d" or "Closes Jan 2026")
+- **Powered by @seerumAI** - Attribution link
+
+<Accordion title="View complete card rendering code">
+```typescript
+// Binary market HTML (from market-bar.ts:172-209)
+function buildBinaryHtml(market: MarketMatch, displayTitle: string, metaParts: string[]): string {
+  const yesFmt = formatCents(market.buyYesPriceUsd);
+  const noFmt = formatCents(market.buyNoPriceUsd);
+  const prob = formatProbability(market.buyYesPriceUsd, market.buyNoPriceUsd);
+
+  const blinkBase = `${ACTIONS_SERVER_URL}/api/actions/trade/${market.marketId}`;
+  const yesUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(blinkBase + "?amount=2000000&side=yes")}`;
+  const noUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(blinkBase + "?amount=2000000&side=no")}`;
+
+  return `
+    <div class="predict-bar-collapsed">
+      <span class="predict-dot">●</span>
+      <span class="predict-market-title">${esc(displayTitle)}</span>
+      <span class="predict-prices">
+        ${prob ? `<span class="predict-yes">YES ${prob.yes}%</span>` : ""}
+        ${prob ? `<span class="predict-no">NO ${prob.no}%</span>` : ""}
+      </span>
+      <span class="predict-expand-arrow">▲</span>
+    </div>
+    <div class="predict-bar-expanded" style="display:none">
+      <div class="predict-expanded-header">
+        <div class="predict-expanded-title-group">
+          <span class="predict-expanded-title">${esc(displayTitle)}</span>
+        </div>
+      </div>
+      <div class="predict-trade-buttons">
+        <a class="predict-buy-yes" href="${yesUrl}" target="_blank" rel="noopener noreferrer">
+          Buy YES <span>${yesFmt !== null ? `${yesFmt}¢` : ""}</span>
+        </a>
+        <a class="predict-buy-no" href="${noUrl}" target="_blank" rel="noopener noreferrer">
+          Buy NO <span>${noFmt !== null ? `${noFmt}¢` : ""}</span>
+        </a>
+      </div>
+      ${footerHtml(metaParts)}
+    </div>
+  `;
+}
+```
+</Accordion>

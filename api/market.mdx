@@ -1,0 +1,184 @@
+---
+title: 'GET /market/{marketId}'
+description: 'Retrieve detailed information about a specific prediction market'
+---
+
+## Endpoint
+
+```
+GET https://api.seerum.ai/market/{marketId}
+```
+
+This endpoint retrieves detailed information about a specific prediction market from the indexed data. It returns cached market data including pricing, metadata, and event details.
+
+## Path Parameters
+
+<ParamField path="marketId" type="string" required>
+  The unique Jupiter market identifier to look up
+</ParamField>
+
+## Response
+
+<ResponseField name="marketId" type="string">
+  Unique Jupiter market identifier
+</ResponseField>
+
+<ResponseField name="eventId" type="string">
+  The parent event ID this market belongs to
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  Market outcome description
+</ResponseField>
+
+<ResponseField name="eventTitle" type="string">
+  Parent event title
+</ResponseField>
+
+<ResponseField name="eventSubtitle" type="string">
+  Additional event context or description
+</ResponseField>
+
+<ResponseField name="category" type="string">
+  Market category (e.g., "Politics", "Sports", "Crypto", "Entertainment")
+</ResponseField>
+
+<ResponseField name="imageUrl" type="string">
+  URL to the market's image asset
+</ResponseField>
+
+<ResponseField name="buyYesPriceUsd" type="integer">
+  Current YES position buy price in micro-USD (1,000,000 = $1.00). May be null if pricing is unavailable.
+</ResponseField>
+
+<ResponseField name="sellYesPriceUsd" type="integer">
+  Current YES position sell price in micro-USD. May be null if pricing is unavailable.
+</ResponseField>
+
+<ResponseField name="buyNoPriceUsd" type="integer">
+  Current NO position buy price in micro-USD. May be null if pricing is unavailable.
+</ResponseField>
+
+<ResponseField name="sellNoPriceUsd" type="integer">
+  Current NO position sell price in micro-USD. May be null if pricing is unavailable.
+</ResponseField>
+
+<ResponseField name="volume" type="integer">
+  Total trading volume in micro-USD. May be null if unavailable.
+</ResponseField>
+
+<ResponseField name="closeTime" type="integer">
+  Unix timestamp (seconds) when the market closes for trading
+</ResponseField>
+
+## Example Request
+
+```bash
+curl https://api.seerum.ai/market/mkt_btc_150k_yes
+```
+
+## Example Response
+
+```json
+{
+  "marketId": "mkt_btc_150k_yes",
+  "eventId": "evt_bitcoin_150k",
+  "title": "Bitcoin reaches $150,000 by Dec 31, 2026",
+  "eventTitle": "Bitcoin Price Milestone",
+  "eventSubtitle": "Will BTC hit $150k by year end?",
+  "category": "Crypto",
+  "imageUrl": "https://example.com/bitcoin.png",
+  "buyYesPriceUsd": 350000,
+  "sellYesPriceUsd": 340000,
+  "buyNoPriceUsd": 660000,
+  "sellNoPriceUsd": 650000,
+  "volume": 125000000000,
+  "closeTime": 1735689600
+}
+```
+
+## Error Response
+
+If the market is not found:
+
+```json
+{
+  "error": "Market not found"
+}
+```
+
+## Price Format
+
+All prices are in **micro-USD** (1,000,000 = $1.00):
+
+- `350000` = $0.35 or 35 cents
+- `520000` = $0.52 or 52 cents  
+- `1000000` = $1.00
+
+To convert to cents: `(priceUsd / 10000).toFixed(0)`
+
+To convert to dollars: `(priceUsd / 1000000).toFixed(2)`
+
+## Understanding Market Data
+
+### Event vs Market
+
+An **event** is a prediction question (e.g., "Who will win the 2026 election?") that may have multiple **markets** representing different outcomes (e.g., "Candidate A wins", "Candidate B wins").
+
+- `eventId`: Groups related markets together
+- `marketId`: Unique identifier for a specific outcome
+
+### Close Time
+
+The `closeTime` indicates when the market stops accepting trades. This is typically set to just before the event resolution date:
+
+```javascript
+const closeDate = new Date(closeTime * 1000);
+console.log(`Market closes: ${closeDate.toLocaleString()}`);
+```
+
+### Volume
+
+Volume represents total trading activity in micro-USD:
+
+```javascript
+const volumeUsd = volume / 1000000;
+console.log(`Total volume: $${volumeUsd.toLocaleString()}`);
+```
+
+## Use Cases
+
+1. **Market Details Page**: Display full market information to users
+2. **Price Integration**: Show current prices in your application
+3. **Trading Interface**: Get market metadata before creating orders
+4. **Market Validation**: Check if a market ID exists and is tradeable
+
+## Data Freshness
+
+Market data is cached and periodically refreshed from Jupiter's API. For the most up-to-date pricing:
+
+1. Use the `/prices` endpoint for live price updates
+2. The `/market` endpoint is best for metadata and initial page loads
+3. Data is typically refreshed every few minutes
+
+## Integration with Solana Actions
+
+This endpoint is used by the Solana Actions/Blinks integration to fetch market metadata when displaying trading interfaces:
+
+```typescript
+// From actions-server route
+const marketRes = await fetch(`${BACKEND_URL}/market/${marketId}`);
+const market = await marketRes.json();
+
+// Use market data to build Blink UI
+const yesPrice = market.buyYesPriceUsd;
+const noPrice = market.buyNoPriceUsd;
+```
+
+See the [Trade Action](/api/trade-action) documentation for more details.
+
+## Related Endpoints
+
+- [POST /match](/api/match) - Find markets matching tweet content
+- [POST /prices](/api/prices) - Get live prices for multiple markets
+- [GET /api/actions/trade/{marketId}](/api/trade-action) - Solana Actions integration

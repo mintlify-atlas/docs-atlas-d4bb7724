@@ -1,0 +1,164 @@
+---
+title: 'POST /validate-access'
+description: 'Validate access codes for gated features'
+---
+
+## Endpoint
+
+```
+POST https://api.seerum.ai/validate-access
+```
+
+This endpoint validates access codes for gated features in Priced. Access codes may have usage limits and can be activated or deactivated by administrators.
+
+## Request Body
+
+<ParamField body="code" type="string" required>
+  The access code to validate. Whitespace is automatically trimmed.
+</ParamField>
+
+## Response
+
+<ResponseField name="valid" type="boolean">
+  Whether the access code is valid and can be used
+</ResponseField>
+
+<ResponseField name="reason" type="string">
+  Reason for validation result. Possible values:
+  
+  - `"valid"` - Code is valid and can be used
+  - `"not_found"` - Code does not exist in the database
+  - `"inactive"` - Code exists but has been deactivated
+  - `"max_uses_reached"` - Code has reached its maximum usage limit
+  - `"already_used"` - Code has already been used (for single-use codes)
+</ResponseField>
+
+## Example Request
+
+```bash
+curl -X POST https://api.seerum.ai/validate-access \
+  -H "Content-Type: application/json" \
+  -d '{
+    "code": "PRICED2026"
+  }'
+```
+
+## Example Responses
+
+### Valid Code
+
+```json
+{
+  "valid": true,
+  "reason": "valid"
+}
+```
+
+### Code Not Found
+
+```json
+{
+  "valid": false,
+  "reason": "not_found"
+}
+```
+
+### Inactive Code
+
+```json
+{
+  "valid": false,
+  "reason": "inactive"
+}
+```
+
+### Max Uses Reached
+
+```json
+{
+  "valid": false,
+  "reason": "max_uses_reached"
+}
+```
+
+## Validation Logic
+
+The endpoint checks access codes through the following steps:
+
+1. **Empty Check**: Rejects empty or whitespace-only codes
+2. **Database Lookup**: Checks if code exists in the access control database
+3. **Active Status**: Verifies the code is currently active
+4. **Usage Limit**: Checks if the code has remaining uses (if limit is set)
+5. **Usage Tracking**: Records successful validations
+
+## Access Code Properties
+
+Access codes are managed by administrators and have the following properties:
+
+- **Code String**: Unique identifier (case-sensitive)
+- **Max Uses**: Optional limit on total validations (0 = unlimited)
+- **Current Uses**: Counter tracking how many times the code has been validated
+- **Active Status**: Boolean flag to enable/disable the code
+- **Created Date**: Timestamp when the code was created
+
+## Use Cases
+
+1. **Feature Gating**: Restrict access to premium features
+2. **Beta Access**: Manage limited beta tester invitations
+3. **Promotional Codes**: Track usage of promotional campaigns
+4. **Event Access**: Control access to special events or features
+
+## Integration Example
+
+```javascript
+async function checkAccess(userCode) {
+  const response = await fetch('https://api.seerum.ai/validate-access', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: userCode })
+  });
+  
+  const result = await response.json();
+  
+  if (result.valid) {
+    // Grant access to gated feature
+    return { allowed: true };
+  } else {
+    // Show appropriate error message based on reason
+    const messages = {
+      'not_found': 'Invalid access code',
+      'inactive': 'This code is no longer active',
+      'max_uses_reached': 'This code has been used too many times',
+      'already_used': 'You have already used this code'
+    };
+    return { allowed: false, message: messages[result.reason] };
+  }
+}
+```
+
+## Rate Limiting
+
+While there are no strict rate limits, excessive validation attempts may be throttled. For bulk validation needs, contact the team.
+
+## Security Notes
+
+- Access codes are case-sensitive
+- Codes cannot be enumerated (no listing endpoint)
+- Usage is tracked for analytics and abuse prevention
+- Whitespace is automatically trimmed to prevent user errors
+
+## Error Responses
+
+If the request is malformed:
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "code"],
+      "msg": "field required",
+      "type": "value_error.missing"
+    }
+  ]
+}
+```

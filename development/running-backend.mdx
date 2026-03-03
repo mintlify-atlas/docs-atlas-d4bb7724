@@ -1,0 +1,486 @@
+---
+title: Running the Backend
+description: Set up and run the FastAPI matching backend locally
+---
+
+The Priced backend is a Python FastAPI server that performs semantic matching between tweets and prediction markets. It uses ONNX Runtime for fast ML inference without requiring a GPU.
+
+## Prerequisites
+
+Before starting, ensure you have:
+
+- **Python 3.10+** installed
+- **Virtual environment** set up (recommended)
+- **Market data** downloaded (run `npm run sync`)
+
+## Quick Start
+
+From the `server/` directory:
+
+<Steps>
+  <Step title="Activate virtual environment">
+    ```bash
+    cd server
+    source venv/bin/activate  # Windows: venv\Scripts\activate
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    pip install -r requirements.txt
+    ```
+    
+    This installs:
+    - `fastapi>=0.115.0` - Web framework
+    - `uvicorn>=0.30.0` - ASGI server
+    - `onnxruntime>=1.20.0` - ML inference (~200MB)
+    - `tokenizers>=0.20.0` - Text tokenization
+    - `numpy>=1.26.0` - Array math
+    - `httpx>=0.28.0` - Async HTTP client
+  </Step>
+
+  <Step title="Run the server">
+    ```bash
+    uvicorn main:app --reload --host 0.0.0.0 --port 8000
+    ```
+    
+    Output:
+    ```
+    INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+    INFO:     Started reloader process [12345] using WatchFiles
+    [EMBEDDER] Loading BGE model from data/model.onnx...
+    [EMBEDDER] Model loaded: 768 dims
+    [RERANKER] Loading cross-encoder from data/reranker-model.onnx...
+    [MAIN] Cross-encoder reranker loaded
+    [MATCHER] Loaded 1,337 events across 2,456 markets
+    ```
+  </Step>
+
+  <Step title="Verify server is running">
+    ```bash
+    curl http://localhost:8000/health
+    ```
+    
+    Response:
+    ```json
+    {
+      "status": "ok",
+      "source": "jupiter",
+      "model": "bge-base-en-v1.5",
+      "reranker": "gte-reranker-modernbert-base",
+      "events": 1337
+    }
+    ```
+  </Step>
+</Steps>
+
+## Server Architecture
+
+The backend consists of four main components:
+
+```mermaid
+graph LR
+    A[FastAPI App] --> B[Embedder]
+    A --> C[Matcher]
+    C --> D[Reranker]
+    C --> E[Market Data]
+    
+    B -.-> F[BGE Model ONNX]
+    D -.-> G[GTE Model ONNX]
+    E -.-> H[markets-snapshot.json]
+    E -.-> I[event-embeddings.npy]
+```
+
+### Component Breakdown
+
+**FastAPI App** (`main.py`)  
+HTTP server with CORS middleware and endpoint routing
+
+**Embedder** (`embedder.py`)  
+Converts text to 768-dimensional vectors using BGE ONNX model
+
+**Matcher** (`matcher.py`)  
+Cosine similarity + cross-encoder reranking algorithm
+
+**Reranker** (`reranker.py`)  
+GTE cross-encoder for fine-grained scoring (optional fallback)
+
+## API Endpoints
+
+The backend exposes these REST endpoints:
+
+### POST /match
+
+Match a batch of tweets to prediction market events.
+
+**Request:**
+```json
+{
+  "tweets": [
+    { "id": "1", "text": "Will Bitcoin hit $100k by end of year?" },
+    { "id": "2", "text": "Lakers looking strong for playoffs" }
+  ]
+}
+```
+
+**Response:**
+```json
+{
+  "matches": [
+    {
+      "id": "1",
+      "eventId": "btc-100k-2024",
+      "confidence": 0.89,
+      "markets": [
+        {
+          "marketId": "abc123",
+          "title": "Bitcoin to reach $100,000 in 2024?",
+          "buyYesPriceUsd": 650000,
+          "buyNoPriceUsd": 350000,
+          "volume": 15000000
+        }
+      ]
+    }
+  ],
+  "latencyMs": 234.5
+}
+```
+
+**Code location:** `server/main.py:105`
+
+### POST /prices
+
+Fetch live prices from Jupiter for specific markets.
+
+**Request:**
+```json
+{
+  "marketIds": ["abc123", "def456"]
+}
+```
+
+**Response:**
+```json
+{
+  "prices": {
+    "abc123": {
+      "buyYesPriceUsd": 650000,
+      "buyNoPriceUsd": 350000,
+      "volume": 15000000
+    },
+    "def456": { ... }
+  }
+}
+```
+
+**Code location:** `server/main.py:162`
+
+### GET /market/{marketId}
+
+Get details for a single market.
+
+**Example:**
+```bash
+curl http://localhost:8000/market/abc123
+```
+
+**Response:**
+```json
+{
+  "marketId": "abc123",
+  "eventId": "btc-100k-2024",
+  "title": "Bitcoin to reach $100,000 in 2024?",
+  "eventTitle": "Bitcoin Price Predictions",
+  "category": "crypto",
+  "buyYesPriceUsd": 650000,
+  "volume": 15000000
+}
+```
+
+**Code location:** `server/main.py:144`
+
+### POST /validate-access
+
+Validate an invite code.
+
+**Request:**
+```json
+{
+  "code": "GRAVEYARD"
+}
+```
+
+**Response:**
+```json
+{
+  "valid": true,
+  "reason": "ok"
+}
+```
+
+**Code location:** `server/main.py:223`
+
+### POST /reload
+
+Hot-reload market data without restarting the server.
+
+**Requires:** Admin authentication (Bearer token)
+
+```bash
+curl -X POST http://localhost:8000/reload \
+  -H "Authorization: Bearer YOUR_ADMIN_TOKEN"
+```
+
+**Response:**
+```json
+{
+  "status": "ok",
+  "previousEvents": 1337,
+  "newEvents": 1402
+}
+```
+
+**Code location:** `server/main.py:200`
+
+### GET /admin
+
+Admin dashboard for managing invite codes.
+
+**URL:** http://localhost:8000/admin  
+**Default password:** `admin` (set via `ADMIN_PASSWORD` env var)
+
+**Code location:** `server/main.py:241`
+
+## Running with uvicorn
+
+uvicorn is the ASGI server that runs FastAPI apps. Common options:
+
+### Development Mode
+
+```bash
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+**Flags:**
+- `--reload` - Auto-restart on code changes (watches `*.py` files)
+- `--host 0.0.0.0` - Listen on all network interfaces (allows external access)
+- `--port 8000` - Listen on port 8000
+
+### Production Mode
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
+```
+
+**Flags:**
+- `--workers 4` - Run 4 worker processes (1 per CPU core)
+- No `--reload` - Faster startup, no file watching
+
+<Note>
+  The ONNX models are loaded once per worker. With 4 workers and ~300MB models, expect ~1.2GB RAM usage.
+</Note>
+
+### Behind a Reverse Proxy
+
+When running behind nginx or Caddy:
+
+```bash
+uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers
+```
+
+**Flags:**
+- `--host 127.0.0.1` - Only accept local connections (proxy forwards requests)
+- `--proxy-headers` - Trust X-Forwarded-For headers from proxy
+
+## Data Files
+
+The backend loads market data from `server/data/`:
+
+| File | Size | Purpose |
+|------|------|----------|
+| `markets-snapshot.json` | ~5MB | Market metadata, prices, event info |
+| `event-embeddings.npy` | ~4MB | Pre-computed embeddings (N × 768) |
+| `event-tickers.json` | ~50KB | Event ID list (index for embeddings) |
+| `embedding-texts.json` | ~500KB | Event descriptions for reranker |
+| `model.onnx` | ~200MB | BGE embedding model (not in repo) |
+| `reranker-model.onnx` | ~100MB | GTE reranker model (not in repo) |
+| `access_codes.db` | ~50KB | SQLite database for invite codes |
+
+<Warning>
+  The ONNX models are too large for git and must be downloaded separately or converted from HuggingFace checkpoints.
+</Warning>
+
+## Testing the API
+
+### Test Matching
+
+```bash
+curl -X POST http://localhost:8000/match \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tweets": [
+      {"id": "1", "text": "Will Bitcoin hit $100k this year?"}
+    ]
+  }'
+```
+
+### Test Price Fetching
+
+```bash
+curl -X POST http://localhost:8000/prices \
+  -H "Content-Type: application/json" \
+  -d '{"marketIds": ["your-market-id"]}'
+```
+
+### Test Access Code
+
+```bash
+curl -X POST http://localhost:8000/validate-access \
+  -H "Content-Type: application/json" \
+  -d '{"code": "GRAVEYARD"}'
+```
+
+## Performance Tuning
+
+### Batch Size
+
+The embedder processes tweets in batches. Adjust in `embedder.py`:
+
+```python
+# Default: processes all tweets in one batch
+embeddings = embedder.embed_batch(texts)
+
+# For large batches (>50 tweets), split into chunks:
+for i in range(0, len(texts), 32):
+    batch = texts[i:i+32]
+    embeddings.extend(embedder.embed_batch(batch))
+```
+
+### Model Quantization
+
+The ONNX models support quantization for faster inference:
+
+```python
+import onnxruntime as ort
+
+# Use quantized model
+session = ort.InferenceSession(
+    "model-quantized.onnx",
+    providers=["CPUExecutionProvider"]
+)
+```
+
+### Caching
+
+Cache frequent queries with Redis:
+
+```python
+import redis
+
+cache = redis.Redis(host='localhost', port=6379)
+
+def match_with_cache(text: str):
+    cached = cache.get(f"match:{text}")
+    if cached:
+        return json.loads(cached)
+    
+    result = matcher.match(embedding)
+    cache.setex(f"match:{text}", 3600, json.dumps(result))
+    return result
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="ModuleNotFoundError: No module named 'embedder'">
+    Ensure you're in the `server/` directory:
+    ```bash
+    pwd  # Should output: .../priced/server
+    ls   # Should see: main.py, embedder.py, matcher.py
+    ```
+    
+    If running from a different directory:
+    ```bash
+    cd server
+    python -m uvicorn main:app
+    ```
+  </Accordion>
+
+  <Accordion title="FileNotFoundError: model.onnx not found">
+    The ONNX models are not included in the repo. Options:
+    
+    1. **Download pre-converted models** (if available)
+    2. **Convert from HuggingFace:**
+       ```bash
+       pip install optimum[onnxruntime]
+       optimum-cli export onnx \
+         --model BAAI/bge-base-en-v1.5 \
+         --task feature-extraction \
+         data/
+       ```
+    3. **Skip reranker** (optional model):
+       The backend falls back to cosine-only matching if `reranker-model.onnx` is missing.
+  </Accordion>
+
+  <Accordion title="ONNX Runtime error: EP registration failed">
+    CPU execution provider not found. Reinstall onnxruntime:
+    ```bash
+    pip uninstall onnxruntime
+    pip install onnxruntime
+    ```
+    
+    For GPU support (optional):
+    ```bash
+    pip install onnxruntime-gpu
+    ```
+  </Accordion>
+
+  <Accordion title="No matches returned for any tweets">
+    Check that market data is loaded:
+    ```bash
+    curl http://localhost:8000/health
+    ```
+    
+    If `events: 0`, run the data sync:
+    ```bash
+    cd ..
+    npm run sync
+    ```
+    
+    Then reload data:
+    ```bash
+    curl -X POST http://localhost:8000/reload \
+      -H "Authorization: Bearer admin-token"
+    ```
+  </Accordion>
+
+  <Accordion title="High latency (>1s per request)">
+    Possible causes:
+    - Large batch size (>20 tweets)
+    - Reranker processing too many candidates
+    - CPU throttling
+    
+    **Solutions:**
+    - Reduce `RERANK_TOP_N` in `matcher.py` (default: 8)
+    - Increase `COSINE_GATE` to filter more aggressively (default: 0.65)
+    - Use quantized ONNX models
+    - Add more CPU cores
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Data Sync" icon="arrow-rotate-right" href="/development/data-sync">
+    Learn how market data is ingested and updated
+  </Card>
+  <Card title="Deployment" icon="rocket" href="/development/deployment">
+    Deploy to production with PM2
+  </Card>
+  <Card title="Building Extension" icon="hammer" href="/development/building-extension">
+    Connect the extension to your local backend
+  </Card>
+  <Card title="Environment Variables" icon="key" href="/development/environment-variables">
+    Configure API keys and authentication
+  </Card>
+</CardGroup>

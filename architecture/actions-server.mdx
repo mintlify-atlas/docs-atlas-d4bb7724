@@ -1,0 +1,300 @@
+---
+title: Actions Server
+description: Solana Blinks protocol implementation for one-click trading
+---
+
+The actions server implements the [Solana Actions Protocol](https://docs.dialect.to/documentation/actions/actions) (Blinks) so users can trade prediction markets directly from X without leaving the timeline.
+
+## Architecture
+
+```
+actions-server/
+└── src/app/api/actions/
+    └── trade/[marketId]/
+        └── route.ts    # GET (metadata) + POST (transaction)
+```
+
+The server is a Next.js app deployed on **api.seerum.ai** (port 3000).
+
+## How Blinks Work
+
+Solana Blinks are a protocol for creating interactive, transactional links that can be embedded anywhere. Here's the flow:
+
+```mermaid
+sequenceDiagram
+    participant User as User (Browser)
+    participant Blink as Blink Client (dial.to)
+    participant Actions as Actions Server
+    participant Jupiter as Jupiter API
+
+    User->>Blink: Clicks "Buy YES 65 cents"
+    Blink->>Actions: GET /api/actions/trade/{marketId}
+    Actions-->>Blink: Action metadata (title, buttons, icon)
+    Blink->>User: Shows trade confirmation
+    User->>Blink: Confirms trade ($2 USDC)
+    Blink->>Actions: POST /api/actions/trade/{marketId}?amount=2000000&side=yes
+    Actions->>Jupiter: POST /prediction/v1/orders (create order)
+    Jupiter-->>Actions: Serialized transaction
+    Actions-->>Blink: Base64 transaction
+    Blink->>User: Sign with wallet
+    User->>Jupiter: Signed transaction submitted
+    Jupiter-->>User: Order filled by keepers
+```
+
+## GET Endpoint (Action Metadata)
+
+The GET endpoint returns metadata that describes the action:
+
+```typescript
+// actions-server/src/app/api/actions/trade/[marketId]/route.ts:21
+export const GET = async (
+  req: Request,
+  { params }: { params: Promise<{ marketId: string }> }
+) => {
+  const { marketId } = await params;
+  
+  // Fetch market details from matching backend
+  const marketRes = await fetch(`${BACKEND_URL}/market/${marketId}`);
+  const market = await marketRes.json();
+  
+  // Convert micro-USD to cents for display
+  const yesCents = (market.buyYesPriceUsd / 10000).toFixed(0);
+  const noCents = (market.buyNoPriceUsd / 10000).toFixed(0);
+  
+  const response: ActionGetResponse = {
+    type: "action",
+    icon: market.imageUrl,
+    title: market.eventTitle,
+    description: `${market.title} — YES ${yesCents}¢ / NO ${noCents}¢`,
+    label: "Trade",
+    links: {
+      actions: [
+        { type: "transaction", label: `Buy YES ${yesCents}¢ — 2 USDC`, href: `...?amount=2000000&side=yes` },
+        { type: "transaction", label: `Buy NO ${noCents}¢ — 2 USDC`, href: `...?amount=2000000&side=no` },
+        // + custom amount inputs
+      ],
+    },
+  };
+  
+  return Response.json(response, { status: 200, headers });
+};
+```
+
+**Action buttons**:
+1. **Buy YES 2 USDC** — Fixed $2 trade on YES side
+2. **Buy NO 2 USDC** — Fixed $2 trade on NO side
+3. **Buy YES (custom)** — User enters custom USDC amount
+4. **Buy NO (custom)** — User enters custom USDC amount
+
+<Info>
+The default trade amount is $2 USDC (2,000,000 micro-USD). Users can enter custom amounts via the parameter inputs.
+</Info>
+
+## POST Endpoint (Transaction Creation)
+
+The POST endpoint creates a Solana transaction that the user will sign:
+
+```typescript
+// actions-server/src/app/api/actions/trade/[marketId]/route.ts:87
+export const POST = async (
+  req: Request,
+  { params }: { params: Promise<{ marketId: string }> }
+) => {
+  const { marketId } = await params;
+  const url = new URL(req.url);
+  let amount = url.searchParams.get("amount");
+  const side = url.searchParams.get("side") || "yes";
+  
+  // Convert USD input to micro-units if provided
+  let amountUsd = url.searchParams.get("amountUsd");
+  if (amountUsd) {
+    const usdNum = Number(amountUsd);
+    amount = String(Math.round(usdNum * 1_000_000));
+  }
+  
+  const body: ActionPostRequest = await req.json();
+  const userPublicKey = body.account; // User's wallet address
+  
+  // Call Jupiter Prediction Market API
+  const orderRes = await fetch(`${JUP_API}/orders`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": JUP_API_KEY,
+    },
+    body: JSON.stringify({
+      ownerPubkey: userPublicKey,
+      marketId: marketId,
+      isYes: side === "yes",
+      isBuy: true,
+      depositAmount: amount,
+      depositMint: USDC_MINT, // EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+    }),
+  });
+  
+  const orderData = await orderRes.json();
+  
+  // Jupiter returns base64 serialized transaction
+  return Response.json({
+    transaction: orderData.transaction,
+    message: "Order placed! Jupiter keepers will fill your position shortly.",
+  }, { status: 200, headers });
+};
+```
+
+**Key details**:
+- User's wallet address comes from `body.account` (provided by Blink client)
+- `depositAmount` is in micro-USDC (1,000,000 = $1 USDC)
+- `depositMint` is the USDC token mint on Solana mainnet
+- Jupiter returns a serialized transaction that the Blink client will prompt the user to sign
+
+## Jupiter Integration
+
+### Order Creation
+
+The actions server proxies order creation to Jupiter:
+
+```typescript
+POST https://api.jup.ag/prediction/v1/orders
+
+Body:
+{
+  "ownerPubkey": "<user_wallet_address>",
+  "marketId": "<jupiter_market_id>",
+  "isYes": true,
+  "isBuy": true,
+  "depositAmount": "2000000",  // $2 USDC in micro-units
+  "depositMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  // USDC mint
+}
+
+Response:
+{
+  "transaction": "<base64_serialized_transaction>"
+}
+```
+
+### Order Fulfillment
+
+After the user signs the transaction:
+1. Transaction is submitted to Solana blockchain
+2. **Jupiter keepers** fill the order asynchronously (typically a few seconds)
+3. Position appears in user's wallet
+4. User can view position on priced.seerum.ai/portfolio
+
+<Warning>
+Orders are NOT instant. Jupiter uses a keeper-based system that fills orders asynchronously. Users should expect a few seconds delay before their position shows up.
+</Warning>
+
+## CORS and Headers
+
+The actions server sets required CORS headers for Blinks:
+
+```typescript
+// actions-server/src/app/api/actions/trade/[marketId]/route.ts:8
+const headers = {
+  ...ACTIONS_CORS_HEADERS,  // Access-Control-Allow-Origin: *
+  "x-blockchain-ids": BLOCKCHAIN_IDS.mainnet,  // solana:mainnet
+  "x-action-version": "2.4",
+};
+
+export const OPTIONS = async () => new Response(null, { headers });
+```
+
+**Required headers**:
+- `Access-Control-Allow-Origin: *`
+- `x-blockchain-ids: solana:mainnet`
+- `x-action-version: 2.4`
+
+## Blink URL Format
+
+The Chrome extension generates Blink URLs like this:
+
+```typescript
+const actionUrl = `https://api.seerum.ai/api/actions/trade/${marketId}?amount=2000000&side=yes`;
+const blinkUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(actionUrl)}`;
+```
+
+**URL structure**:
+```
+https://dial.to/?action=solana-action:{encoded-action-url}
+
+Where action-url is:
+https://api.seerum.ai/api/actions/trade/{marketId}?amount=2000000&side=yes
+```
+
+**Query parameters**:
+- `amount`: Deposit amount in micro-USDC (e.g., 2000000 = $2)
+- `amountUsd`: Alternative — amount in USD (converted to micro-units)
+- `side`: "yes" or "no"
+
+## Deployment
+
+The actions server runs via PM2:
+
+```bash
+# PM2 config (ecosystem.config.cjs)
+{
+  name: 'actions-server',
+  script: 'npm',
+  args: 'run start',
+  cwd: './actions-server',
+  env: {
+    NODE_ENV: 'production',
+    PORT: '3000',
+  },
+}
+```
+
+Start with:
+```bash
+pm2 start ecosystem.config.cjs
+```
+
+## Error Handling
+
+The server handles common errors:
+
+**Market not found**:
+```typescript
+if (!marketRes.ok || market.error) {
+  return Response.json(
+    { message: "Market not found" },
+    { status: 404, headers }
+  );
+}
+```
+
+**Invalid amount**:
+```typescript
+if (isNaN(usdNum) || usdNum <= 0) {
+  return Response.json(
+    { message: "Invalid amount" },
+    { status: 400, headers }
+  );
+}
+```
+
+**Jupiter API error**:
+```typescript
+if (!orderRes.ok) {
+  const err = await orderRes.text();
+  return Response.json(
+    { message: `Order failed: ${orderRes.status} — ${err}` },
+    { status: 400, headers }
+  );
+}
+```
+
+## Stateless Design
+
+The actions server is **stateless** — it doesn't store any order data. It simply:
+1. Fetches market metadata from the matching backend
+2. Proxies order creation to Jupiter
+3. Returns the serialized transaction to the Blink client
+
+This makes it simple to scale and deploy.
+
+## Key Files
+
+- `actions-server/src/app/api/actions/trade/[marketId]/route.ts:21` — GET endpoint
+- `actions-server/src/app/api/actions/trade/[marketId]/route.ts:87` — POST endpoint

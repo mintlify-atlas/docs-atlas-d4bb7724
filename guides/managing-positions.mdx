@@ -1,0 +1,325 @@
+---
+title: Managing Positions
+description: How to view, track, close, and claim your prediction market positions
+---
+
+After executing trades through Priced, you'll want to track your active positions, monitor profit/loss, and claim winnings when markets resolve. This guide covers everything you need to know about managing your prediction market portfolio.
+
+## Where to View Your Positions
+
+Your prediction market positions are stored on-chain and can be viewed in two places:
+
+<Tabs>
+  <Tab title="Jupiter Prediction Markets">
+    **URL**: [jup.ag/prediction/profile](https://jup.ag/prediction/profile)
+
+    Jupiter's official prediction markets interface provides:
+    - Complete position history
+    - Real-time market prices
+    - Order book depth
+    - Native claim and close functionality
+    - Direct integration with Jupiter's keepers
+
+    ### How to Access
+    1. Visit [jup.ag/prediction/profile](https://jup.ag/prediction/profile)
+    2. Click "Connect Wallet" in the top right
+    3. Select your Solana wallet (Phantom, Backpack, etc.)
+    4. Approve the connection
+
+    Your positions load automatically once connected.
+  </Tab>
+
+  <Tab title="Priced Portfolio Dashboard">
+    **URL**: [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio)
+
+    Priced's portfolio dashboard offers a consolidated view with:
+    - Portfolio summary (total value, PnL, win rate)
+    - Position states (active, settled, claimable)
+    - Interactive PnL charts (24h, 1 week, 1 month)
+    - One-click claim and close actions
+    - Full trade history timeline
+
+    ### How to Access
+    1. Visit [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio)
+    2. Click "Connect Wallet"
+    3. Approve the wallet connection
+    4. Dashboard loads with all your positions
+
+    <Note>
+      The Priced dashboard reads data directly from Jupiter's API. No data is stored on Priced servers — everything is fetched in real-time from the blockchain.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Understanding Position States
+
+Your positions go through different states as markets progress:
+
+### Active Positions
+Markets that are still open for trading.
+
+- **Status**: Market hasn't closed or resolved yet
+- **Actions available**: Close position early at current market price
+- **PnL**: Shows unrealized profit/loss based on current market price
+- **Indicator**: Green "Active" badge in the Priced dashboard
+
+### Settled Positions
+Markets that have resolved but haven't been claimed yet.
+
+- **Status**: Market outcome determined
+- **Actions available**: Claim winnings if you won, or close if you lost
+- **PnL**: Final realized profit/loss is now known
+- **Indicator**: Blue "Settled" badge in the Priced dashboard
+
+### Claimable Positions
+Winning positions ready to be withdrawn.
+
+- **Status**: You won, funds ready to claim
+- **Actions available**: Claim to withdraw USDC to your wallet
+- **PnL**: Positive — you made money!
+- **Indicator**: Gold "Claimable" badge with payout amount
+
+### Claimed Positions
+Positions where you've already withdrawn your winnings.
+
+- **Status**: Complete — funds in your wallet
+- **Actions available**: None (position is closed)
+- **PnL**: Final realized profit shows in history
+- **Indicator**: Gray "Claimed" badge
+
+## Understanding Unrealized PnL
+
+Unrealized PnL shows how much you're up or down on active positions based on current market prices.
+
+### How It's Calculated
+
+```
+Unrealized PnL = (Current Market Price - Entry Price) × Position Size
+```
+
+### Example Calculation
+
+<Steps>
+  <Step title="You buy YES shares">
+    - Entry price: 65¢ per share
+    - Amount: $10 USDC
+    - Shares received: ~15.38 shares
+  </Step>
+
+  <Step title="Market moves in your favor">
+    - Current market price: 80¢ per share
+    - Your position is now worth: $12.30
+    - Unrealized PnL: +$2.30 (+23%)
+  </Step>
+
+  <Step title="Market moves against you">
+    - Current market price: 50¢ per share
+    - Your position is now worth: $7.69
+    - Unrealized PnL: -$2.31 (-23%)
+  </Step>
+</Steps>
+
+<Note>
+  Unrealized PnL fluctuates with market prices. It only becomes realized when you close your position or the market resolves.
+</Note>
+
+### Viewing Unrealized PnL
+
+**On Jupiter**:
+- Shown next to each active position
+- Updates in real-time as prices change
+- Displayed as both dollar amount and percentage
+
+**On Priced Dashboard**:
+- Portfolio summary shows total unrealized PnL
+- Individual positions show per-market PnL
+- Color-coded: green for profit, red for loss
+
+## Closing Positions Before Expiry
+
+You can exit active positions early by selling your shares at the current market price.
+
+### Why Close Early?
+
+- **Lock in profits** — Take gains before the market moves against you
+- **Cut losses** — Exit a losing position before it gets worse
+- **Free up capital** — Redeploy funds to other opportunities
+- **Avoid risk** — Exit before a major event that could swing the market
+
+### How to Close a Position
+
+<Tabs>
+  <Tab title="On Jupiter">
+    <Steps>
+      <Step title="Navigate to your position">
+        Go to [jup.ag/prediction/profile](https://jup.ag/prediction/profile) and find the position you want to close.
+      </Step>
+
+      <Step title="Click 'Sell' or 'Close'">
+        Jupiter provides a close button that sells your shares at the current market price.
+      </Step>
+
+      <Step title="Review the transaction">
+        Check:
+        - Current market price
+        - Expected proceeds
+        - Realized PnL
+      </Step>
+
+      <Step title="Sign and submit">
+        Approve the transaction with your wallet. Jupiter keepers execute the sale within seconds.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="On Priced Dashboard">
+    <Steps>
+      <Step title="Connect your wallet">
+        Visit [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio) and connect your Solana wallet.
+      </Step>
+
+      <Step title="Find the active position">
+        Locate the position in your portfolio list. Active positions have a green badge.
+      </Step>
+
+      <Step title="Click 'Close Position'">
+        The dashboard shows a close button with the current market price and expected proceeds.
+      </Step>
+
+      <Step title="Confirm and sign">
+        Review the transaction details and approve with your wallet.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+<Warning>
+  Closing a position early sells at the current market price, which may be lower than your entry price. You'll realize any losses immediately.
+</Warning>
+
+## When to Claim Winnings
+
+After a market resolves, winning positions need to be claimed to withdraw your payout.
+
+### Claim Timing
+
+**Immediate Claiming**:
+- Market has resolved
+- Outcome is in your favor
+- Funds are ready to withdraw
+
+**Why Wait?**:
+- **No rush** — Claimed funds sit in your wallet, unclaimed funds are safe on-chain
+- **Gas fees** — Batch multiple claims together to save on transaction fees
+- **Record keeping** — Some users prefer to claim periodically for cleaner accounting
+
+<Note>
+  There's no deadline to claim winnings. Your funds remain safe on-chain until you're ready to withdraw them.
+</Note>
+
+### How to Claim Winnings
+
+<Tabs>
+  <Tab title="On Jupiter">
+    <Steps>
+      <Step title="Go to your profile">
+        Visit [jup.ag/prediction/profile](https://jup.ag/prediction/profile) and connect your wallet.
+      </Step>
+
+      <Step title="Find settled positions">
+        Look for positions marked as "Settled" or "Claimable" with a payout amount.
+      </Step>
+
+      <Step title="Click 'Claim'">
+        Jupiter shows the payout amount and a claim button.
+      </Step>
+
+      <Step title="Sign the transaction">
+        Approve with your wallet. Funds are transferred to your wallet immediately after confirmation.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="On Priced Dashboard">
+    <Steps>
+      <Step title="Connect your wallet">
+        Visit [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio) and connect.
+      </Step>
+
+      <Step title="View claimable positions">
+        The dashboard shows a dedicated "Claimable" section with gold badges and payout amounts.
+      </Step>
+
+      <Step title="Click 'Claim Winnings'">
+        Each claimable position has a prominent claim button.
+      </Step>
+
+      <Step title="Approve and receive funds">
+        Sign the transaction with your wallet. Funds appear in your wallet within seconds.
+      </Step>
+    </Steps>
+
+    <Note>
+      The Priced dashboard's "Claimable Winnings" summary shows your total unclaimed payout across all winning positions.
+    </Note>
+  </Tab>
+</Tabs>
+
+### Batch Claiming
+
+If you have multiple winning positions, consider claiming them together:
+
+1. Wait until you have several claimable positions
+2. Use Jupiter's batch claim feature (if available)
+3. Pay one transaction fee instead of multiple
+4. Save on Solana network fees
+
+## Position Tracking Best Practices
+
+### Monitor Active Positions Daily
+- Check unrealized PnL regularly
+- Watch for major market moves
+- Set mental stop-losses
+- Take profits on big wins
+
+### Track Close Times
+- Avoid positions closing within hours
+- Set calendar reminders for key close times
+- Exit early if you'll miss the resolution
+
+### Keep Records
+- Export trade history from Jupiter or Priced dashboard
+- Track your win rate and average PnL
+- Learn from winning and losing trades
+
+### Diversify
+- Don't put all funds in one market
+- Spread risk across multiple events
+- Balance high-confidence and speculative trades
+
+## Troubleshooting
+
+### Position not showing
+- **Wrong wallet connected**: Make sure you're using the wallet you traded with
+- **Recent trade**: Wait a few seconds for blockchain confirmation
+- **Cache issue**: Refresh the page or clear browser cache
+
+### Can't close position
+- **Market closed**: You can't close after the market closes — wait for resolution and claim
+- **Insufficient liquidity**: Very small positions may have liquidity issues
+- **Network congestion**: Try again during lower network activity
+
+### Claim button disabled
+- **Market not resolved yet**: Wait for the market to finalize
+- **Already claimed**: Check your trade history — you may have claimed already
+- **Wrong outcome**: You can only claim if your side won
+
+### Incorrect PnL displayed
+- **Price lag**: Wait a few seconds for prices to update
+- **Multiple positions**: Make sure you're looking at the right market
+- **Currency confusion**: Check if values are in USDC vs. shares
+
+## Next Steps
+
+- Explore the [portfolio dashboard features](/guides/using-portfolio-dashboard)
+- Review the [trading workflow guide](/guides/trading-workflow)

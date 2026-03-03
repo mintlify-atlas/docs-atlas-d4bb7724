@@ -1,0 +1,114 @@
+---
+title: Introduction
+description: Trade prediction markets directly from your Twitter/X feed with Priced
+---
+
+<img src="https://raw.githubusercontent.com/saurrx/priced/main/docs/assets/readme-demo.gif" alt="Priced demo" />
+
+## What is Priced?
+
+Priced is a Chrome extension that brings real-time prediction markets directly into your X (Twitter) feed. It automatically matches tweets to live **Polymarket** predictions and lets you trade on-chain through **Jupiter on Solana**. The extension uses intelligent semantic matching to detect tweets about real-world events and embeds interactive trading cards right below the tweet.
+
+Trade YES or NO shares on elections, crypto prices, sports, and more — without ever leaving your feed.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get trading in under 2 minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Detailed installation guide for Chrome, Brave, and Edge
+  </Card>
+  <Card title="Features" icon="sparkles" href="#key-features">
+    Learn what makes Priced unique
+  </Card>
+  <Card title="Architecture" icon="code" href="/architecture">
+    Deep dive into how it works
+  </Card>
+</CardGroup>
+
+## Key Features
+
+### Real-Time Market Matching
+
+Priced uses a sophisticated semantic AI model to match tweets to prediction markets:
+
+- **Intelligent matching** — Uses BAAI/bge-base-en-v1.5 embeddings (768-dimensional) to understand tweet meaning, not just keywords
+- **Two-stage algorithm** — Fast cosine similarity filtering followed by cross-encoder reranking for accuracy
+- **Matches 1,300+ markets** — Automatically synced daily from Jupiter's prediction markets API
+- **Smart batching** — Processes tweets in batches of up to 15, prioritizing visible tweets in your viewport
+
+<Info>
+The matching threshold is set at 0.83 (cross-encoder score) to prevent false positives. Only tweets with strong semantic similarity to real prediction market events get matched.
+</Info>
+
+### Inline Trading Cards
+
+Beautiful, interactive market cards appear directly below matched tweets:
+
+- **Binary markets** — Shows YES/NO probabilities as percentages (e.g., "YES 65%" means 65 cents per share)
+- **Multi-outcome markets** — Displays all possible outcomes with individual trade buttons
+- **Live price updates** — Prices refresh automatically when you expand a card
+- **Market metadata** — See trading volume, close time, and current odds at a glance
+
+### Trade via Solana Blinks
+
+One-click trading powered by the Solana Actions Protocol:
+
+- **No redirects** — Trade directly from the market card using Solana Blinks (dial.to)
+- **Polymarket odds** — See the same probabilities as Polymarket
+- **Jupiter execution** — Orders execute through Jupiter on Solana for fast, low-cost trades
+- **Custom amounts** — Enter any USD amount (default: $2 USDC)
+- **Instant confirmation** — Sign with your Solana wallet and the order is filled by Jupiter keepers
+
+<Note>
+Trades use USDC on Solana (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`). Make sure your wallet has USDC and SOL for gas.
+</Note>
+
+## How It Works
+
+Here's the journey from tweet to trade:
+
+1. **Tweet Detection** — A `MutationObserver` watches your X feed for new tweets containing 30+ characters
+2. **Smart Batching** — Tweets are queued and sent in batches. Visible tweets are prioritized, off-screen tweets older than 5 seconds are dropped
+3. **Semantic Matching** — The backend embeds your tweet and compares it to 1,300+ prediction market events using cosine similarity
+4. **Reranking** — Top candidates are re-scored with a cross-encoder for accuracy (threshold: 0.83)
+5. **Market Selection** — Up to 6 viable markets are selected, sorted by uncertainty (closest to 50/50 odds)
+6. **Card Rendering** — A compact market bar slides in below the tweet with live probabilities
+7. **Trading** — Click YES or NO to open a Solana Blink, enter your amount, and sign the transaction
+
+<CardGroup cols={2}>
+  <Card title="Chrome Extension" icon="puzzle-piece">
+    TypeScript content script that detects tweets and renders market cards
+  </Card>
+  <Card title="Matching Backend" icon="brain">
+    Python FastAPI server running ONNX models for semantic matching
+  </Card>
+  <Card title="Actions Server" icon="bolt">
+    Next.js server implementing Solana Actions Protocol for one-click trading
+  </Card>
+  <Card title="Web App" icon="chart-line">
+    Next.js portfolio dashboard to track positions, PnL, and claim winnings
+  </Card>
+</CardGroup>
+
+## Privacy & Security
+
+Your security is our top priority:
+
+- **No Private Keys** — Priced never accesses or stores wallet private keys
+- **No Clipboard Access** — No access to clipboard data
+- **Minimal Permissions** — Only `storage` permission required. No `tabs`, `scripting`, or `webRequest` access
+- **Limited Site Access** — Content scripts only run on x.com and twitter.com
+- **No Tracking** — No analytics, telemetry, or user behavior tracking
+- **Open Source** — All code is transparent and auditable on GitHub
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Get Started" icon="play" href="/quickstart">
+    Install the extension and make your first trade
+  </Card>
+  <Card title="Join Community" icon="users" href="https://t.me/+7EFz5w6MPfZiZmE1">
+    Join our Telegram for support and updates
+  </Card>
+</CardGroup>

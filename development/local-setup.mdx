@@ -1,0 +1,222 @@
+---
+title: Local Development Setup
+description: Set up the Priced extension for local development
+---
+
+This guide walks you through setting up Priced for local development. You'll be able to modify the extension, backend, and actions server, and see your changes in real-time.
+
+## Prerequisites
+
+Before you begin, ensure you have the following installed:
+
+- **Node.js** v18 or higher
+- **Python** 3.10 or higher
+- **Google Chrome** (or Brave/Edge)
+- **Git**
+
+## Step 1: Clone the Repository
+
+Clone the Priced repository to your local machine:
+
+```bash
+git clone https://github.com/yourusername/priced.git
+cd priced
+```
+
+## Step 2: Install Extension Dependencies
+
+The extension is built with TypeScript and esbuild:
+
+```bash
+cd extension
+npm install
+```
+
+## Step 3: Set Up the Python Backend
+
+The backend uses FastAPI with ONNX Runtime for ML inference.
+
+<Steps>
+  <Step title="Navigate to server directory">
+    ```bash
+    cd ../server
+    ```
+  </Step>
+
+  <Step title="Create a virtual environment">
+    ```bash
+    python3 -m venv venv
+    source venv/bin/activate  # On Windows: venv\Scripts\activate
+    ```
+  </Step>
+
+  <Step title="Install Python dependencies">
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+    This installs:
+    - `fastapi>=0.115.0` - Web framework
+    - `uvicorn>=0.30.0` - ASGI server
+    - `onnxruntime>=1.20.0` - ML model inference
+    - `tokenizers>=0.20.0` - Text tokenization
+    - `numpy>=1.26.0` - Array operations
+    - `httpx>=0.28.0` - HTTP client
+  </Step>
+</Steps>
+
+## Step 4: Set Up Actions Server (Optional)
+
+The actions server implements Solana Blinks for trading. If you want to test trading functionality:
+
+```bash
+cd ../actions-server
+npm install
+```
+
+## Step 5: Configure Environment Variables
+
+Create environment variables for API access. See the [Environment Variables](/development/environment-variables) page for details.
+
+At minimum, you'll need:
+
+```bash
+export JUP_API_KEY="your-jupiter-api-key"
+```
+
+## Step 6: Download Market Data
+
+Run the data sync pipeline to fetch prediction markets from Jupiter:
+
+```bash
+cd ..
+npm run sync
+```
+
+This command:
+1. Fetches markets from Jupiter API (`ingest-jupiter.ts`)
+2. Generates embeddings (`generate_embeddings.py`)
+3. Saves data to `server/data/`
+
+<Note>
+  The initial sync takes 2-5 minutes and downloads ~1,300 active markets.
+</Note>
+
+## Step 7: Run the Development Stack
+
+Now you're ready to run all services:
+
+<CodeGroup>
+```bash Extension (watch mode)
+cd extension
+npm run watch
+```
+
+```bash Python Backend
+cd server
+source venv/bin/activate
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+```bash Actions Server (optional)
+cd actions-server
+npm run dev
+```
+</CodeGroup>
+
+## Step 8: Load Extension in Chrome
+
+<Steps>
+  <Step title="Open Chrome Extensions">
+    Navigate to `chrome://extensions/` in Google Chrome
+  </Step>
+
+  <Step title="Enable Developer Mode">
+    Toggle the **Developer mode** switch in the top-right corner
+  </Step>
+
+  <Step title="Load unpacked extension">
+    Click **Load unpacked** and select the `extension/` folder from your cloned repo
+  </Step>
+
+  <Step title="Verify installation">
+    You should see "Priced by Seerum" in your extensions list
+  </Step>
+</Steps>
+
+## Step 9: Test on X.com
+
+1. Navigate to [x.com](https://x.com)
+2. Open the extension popup and enter access code: `GRAVEYARD`
+3. Scroll through your timeline — market cards should appear below matching tweets
+
+## Development Workflow
+
+### Extension Hot Reload
+
+With `npm run watch` running:
+
+1. Make changes to TypeScript files in `extension/src/`
+2. esbuild automatically rebuilds `dist/content.js` and `dist/popup.js`
+3. Click the refresh icon on `chrome://extensions/` to reload the extension
+4. Refresh x.com to see changes
+
+### Backend Hot Reload
+
+With `uvicorn --reload` running:
+
+- Changes to `server/*.py` files trigger automatic restart
+- API endpoints reload instantly
+
+### Testing Matching
+
+To test the matching algorithm without the extension:
+
+```bash
+curl -X POST http://localhost:8000/match \
+  -H "Content-Type: application/json" \
+  -d '{"tweets": [{"id": "1", "text": "Will Bitcoin hit $100k by end of year?"}]}'
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Extension not detecting tweets">
+    - Check browser console for errors (F12 → Console)
+    - Verify backend is running: `curl http://localhost:8000/health`
+    - Ensure access code is valid in extension popup
+  </Accordion>
+
+  <Accordion title="Python import errors">
+    - Ensure virtual environment is activated: `source venv/bin/activate`
+    - Reinstall dependencies: `pip install -r requirements.txt --force-reinstall`
+  </Accordion>
+
+  <Accordion title="No market data loaded">
+    - Run `npm run sync` from project root
+    - Check that `server/data/markets-snapshot.json` exists
+    - Restart the backend after sync completes
+  </Accordion>
+
+  <Accordion title="ONNX model errors">
+    The BGE and reranker models are ~300MB and not included in the repo.
+    Download them separately or use a smaller embedding model.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Extension Architecture" icon="puzzle-piece" href="/development/extension-architecture">
+    Learn how the Chrome extension is structured
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    Deep dive into the FastAPI backend
+  </Card>
+  <Card title="Data Sync" icon="arrow-rotate-right" href="/development/data-sync">
+    Understand the market data pipeline
+  </Card>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Submit your first pull request
+  </Card>
+</CardGroup>

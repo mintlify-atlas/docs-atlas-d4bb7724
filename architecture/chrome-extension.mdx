@@ -1,0 +1,280 @@
+---
+title: Chrome Extension
+description: Browser extension architecture — tweet detection, batching, and market card rendering
+---
+
+The Chrome extension is a Manifest V3 content script that runs on x.com and twitter.com. It detects tweets, batches them for matching, and renders market cards inline.
+
+## Architecture
+
+```
+extension/
+├── manifest.json              # Extension manifest (MV3)
+├── popup.html / popup.css     # Popup UI
+├── dist/
+│   ├── content.js            # Content script bundle
+│   └── popup.js              # Popup script bundle
+├── src/
+│   ├── config.ts             # Constants and URLs
+│   ├── types.ts              # TypeScript interfaces
+│   ├── popup.ts              # Popup logic (access + dashboard)
+│   ├── content/
+│   │   ├── index.ts          # Entry point, access check, activation
+│   │   ├── tweet-observer.ts # DOM observation, text extraction
+│   │   └── market-bar.ts     # Market card rendering, Blink URLs
+│   └── matching/
+│       ├── api-client.ts     # HTTP client for backend
+│       └── batch-queue.ts    # Batching, visibility, flush logic
+└── styles/
+    └── market-bar.css        # Injected market card styles
+```
+
+## Tweet Detection
+
+A `MutationObserver` watches the page for new tweets:
+
+```mermaid
+flowchart LR
+    A["DOM mutation fires"] --> B["Find article[data-testid=tweet]"]
+    B --> C["Extract text from [data-testid=tweetText]"]
+    C --> D["Strip URLs (https://... and bare domains)"]
+    D --> E{Length >= 30?}
+    E -- No --> F[Skip]
+    E -- Yes --> G["Hash text for dedup"]
+    G --> H{Already seen?}
+    H -- Yes --> F
+    H -- No --> I["Add to batch queue"]
+```
+
+### Selectors
+
+```typescript
+// extension/src/content/tweet-observer.ts
+const tweetSelector = 'article[data-testid="tweet"]';
+const textSelector = '[data-testid="tweetText"]';
+```
+
+### Text Cleaning
+
+**URL stripping** removes noise from tweet text:
+```typescript
+const URL_REGEX = /https?:\/\/\S+|\S+\.\S+\/\S+/g;
+const cleanText = text.replace(URL_REGEX, '').trim();
+```
+
+**Deduplication** uses a simple hash stored in a `Set` (cleared on page refresh):
+```typescript
+const seen = new Set<string>();
+const hash = simpleHash(cleanText);
+if (seen.has(hash)) return; // Skip
+seen.add(hash);
+```
+
+**Minimum length**: 30 characters after cleaning (prevents matching on short, generic text)
+
+## Smart Batching
+
+Tweets are queued and sent in batches for efficiency. The queue flushes on two triggers:
+
+```mermaid
+flowchart TD
+    ADD["Tweet added to queue"] --> CHECK{Queue size >= 10?}
+    CHECK -- Yes --> FLUSH
+    CHECK -- No --> WAIT["Wait for scroll"]
+    SCROLL["User scrolls"] --> DEBOUNCE["Wait 500ms<br/>(debounce)"]
+    DEBOUNCE --> FLUSH
+
+    FLUSH["Flush queue"] --> FILTER["Filter tweets"]
+    FILTER --> VIS{"Is tweet visible<br/>in viewport?"}
+    VIS -- Yes --> KEEP[Keep]
+    VIS -- No --> AGE{"Added < 5 seconds ago?"}
+    AGE -- Yes --> KEEP
+    AGE -- No --> DROP[Drop]
+    KEEP --> BATCH["Send batch<br/>(max 15 tweets)"]
+```
+
+### Batching Constants
+
+| Constant | Value | Purpose |
+|----------|-------|----------|
+| `BATCH_SIZE` | 10 | Queue size that triggers immediate flush |
+| `MAX_BATCH_SIZE` | 15 | Hard ceiling per API call |
+| `FLUSH_DELAY_MS` | 500ms | Scroll debounce delay |
+| `TWEET_MAX_AGE_MS` | 5,000ms | Max age for invisible tweets before dropping |
+| IntersectionObserver threshold | 0.3 | 30% visible = "in viewport" |
+
+<Note>
+Visibility prioritization ensures users only see market cards for tweets they're actually looking at. Off-screen tweets older than 5 seconds are dropped — the user has scrolled past them.
+</Note>
+
+### Visibility Tracking
+
+An `IntersectionObserver` tracks which tweets are currently on screen:
+
+```typescript
+// extension/src/matching/batch-queue.ts
+const observer = new IntersectionObserver(
+  (entries) => {
+    entries.forEach(entry => {
+      visibilityMap.set(entry.target, entry.isIntersecting);
+    });
+  },
+  { threshold: 0.3 } // 30% visible = "in viewport"
+);
+```
+
+### Pause/Resume
+
+The popup UI can pause the queue via `chrome.storage`:
+```typescript
+chrome.storage.local.set({ paused: true });
+```
+
+When paused, `flush()` returns immediately without sending to the backend. The queue still fills but nothing is sent.
+
+## Market Bar Rendering
+
+When a match comes back from the backend, a market card is injected below the tweet.
+
+### Binary Markets (Single YES/NO)
+
+**Collapsed state:**
+- Shows event title
+- YES/NO probability percentages
+
+**Expanded state:**
+- Trade buttons with prices in cents
+- Example: "Buy YES 65¢" links to Solana Blink
+
+### Multi-Outcome Markets
+
+**Collapsed state:**
+- Event title + outcome count (e.g., "5 outcomes")
+
+**Expanded state:**
+- Lists each outcome with individual YES/NO trade buttons
+- Example: "Who wins the election? → Candidate A: YES 40¢ / NO 60¢"
+
+### Price Formatting
+
+Backend returns prices in **micro-USD** (1,000,000 = $1.00):
+
+```typescript
+// Convert micro-USD to cents for display
+const cents = Math.round(microUsd / 10000);
+
+// Example: 650,000 micro-USD
+// → 65 cents
+// → Display as "YES 65%"
+```
+
+### Trade URLs (Solana Blinks)
+
+Trade buttons link to Solana Blinks via dial.to:
+
+```typescript
+const actionUrl = `https://api.seerum.ai/api/actions/trade/${marketId}?amount=2000000&side=yes`;
+const blinkUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(actionUrl)}`;
+```
+
+**Default trade amount**: $2 USDC (2,000,000 micro-USD)
+
+### Live Price Refresh
+
+When a user expands a card:
+1. Fresh prices fetched from `POST /prices` (up to 6 market IDs)
+2. **10-second debounce** prevents excessive API calls
+3. Updated prices flash briefly with CSS animation
+
+```typescript
+// extension/src/content/market-bar.ts
+const lastRefresh = refreshTimestamps.get(tweetId) || 0;
+if (Date.now() - lastRefresh < 10_000) return; // Skip if < 10s ago
+
+const prices = await apiClient.getPrices(marketIds);
+// Update UI with flash animation
+```
+
+### Virtual Scroll Handling
+
+X.com detaches and reattaches tweet DOM elements as you scroll. If a tweet element goes stale:
+1. Extension re-finds it by matching text content against live DOM nodes
+2. Re-injects market card if needed
+3. Preserves expand/collapse state
+
+<Info>
+This ensures market cards persist even when X.com's virtual scrolling recycles tweet elements.
+</Info>
+
+## Access Code Flow
+
+The extension is invite-only. Here's how access works:
+
+```mermaid
+flowchart TD
+    A[Extension loads on x.com] --> B["Check chrome.storage<br/>for saved access code"]
+    B --> C{Valid code + < 24 hours old?}
+    C -- Yes --> D[Activate: start tweet observer + batch queue]
+    C -- No --> E[Extension stays dormant]
+
+    F[User opens popup] --> G{Has valid code?}
+    G -- Yes --> H["Show dashboard:<br/>stats, pause toggle, last match"]
+    G -- No --> I[Show access form]
+    I --> J[User enters invite code]
+    J --> K["POST /validate-access"]
+    K --> L{Valid?}
+    L -- Yes --> M["Save to chrome.storage<br/>(24-hour TTL)"]
+    M --> D
+    L -- No --> N["Show error<br/>(invalid / exhausted)"]
+```
+
+### Access Code Validation
+
+```typescript
+// extension/src/content/index.ts:8
+async function checkAccess(): Promise<boolean> {
+  const stored = await chrome.storage.local.get(ACCESS_STORAGE_KEY);
+  if (!stored?.code) return false;
+  
+  const age = Date.now() - (stored.validatedAt || 0);
+  return age < ACCESS_VALIDATION_TTL_MS; // 24 hours
+}
+```
+
+**Backend validation** (server/main.py:223):
+- Codes stored in SQLite database
+- Each validation atomically increments usage counter
+- Codes can have max usage limit (0 = unlimited)
+- 24-hour TTL means extension re-validates daily without incrementing counter again
+
+### Activation on Code Entry
+
+The extension activates immediately when a user enters a valid code (no page reload needed):
+
+```typescript
+// extension/src/content/index.ts:46
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[ACCESS_STORAGE_KEY]) {
+    const newVal = changes[ACCESS_STORAGE_KEY].newValue;
+    if (newVal?.code && Date.now() - (newVal.validatedAt || 0) < ACCESS_VALIDATION_TTL_MS) {
+      activate(); // Start tweet observer + batch queue
+    }
+  }
+});
+```
+
+## Performance Optimizations
+
+1. **Debounced scroll handling**: 500ms debounce prevents excessive flush calls
+2. **Visibility filtering**: Only process tweets currently on screen
+3. **Batch API calls**: Send up to 15 tweets per request instead of one-by-one
+4. **Price refresh debounce**: 10-second cooldown per market card
+5. **Local deduplication**: Hash-based Set avoids re-processing same tweet
+
+## Key Files
+
+- `extension/src/content/index.ts:8` — Access code check
+- `extension/src/content/index.ts:46` — Activation on code entry
+- `extension/src/matching/batch-queue.ts` — Batching logic
+- `extension/src/content/tweet-observer.ts` — DOM observation
+- `extension/src/content/market-bar.ts` — Market card rendering

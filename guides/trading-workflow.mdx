@@ -1,0 +1,218 @@
+---
+title: Trading Workflow
+description: Complete guide to trading prediction markets from your X timeline
+---
+
+Priced brings prediction markets directly into your X feed. This guide walks you through the complete trading workflow, from discovering matched tweets to executing trades on Solana.
+
+## How Market Matching Works
+
+As you scroll through X, Priced automatically detects tweets about real-world events and matches them to active prediction markets.
+
+<Steps>
+  <Step title="Scroll your X feed">
+    Browse X normally. Priced runs in the background, detecting tweets that match active prediction markets.
+    
+    <Note>
+      The extension batches tweets for efficiency. You'll typically see market cards appear as you scroll, with a slight delay for processing.
+    </Note>
+  </Step>
+
+  <Step title="Market cards appear below matched tweets">
+    When a tweet matches a prediction market, an interactive market card appears directly below the tweet.
+    
+    The card shows:
+    - Market title or event name
+    - Current probabilities (YES/NO percentages)
+    - Close time and trading volume
+  </Step>
+
+  <Step title="Understand the match quality">
+    Priced uses semantic AI matching (not keywords) to find relevant markets. The system:
+    
+    1. Embeds your tweet text using the BGE-base-en-v1.5 model
+    2. Compares it against 1,300+ active prediction market events
+    3. Uses a cross-encoder reranker to confirm high-quality matches
+    
+    Only tweets with a reranker score ≥ 0.83 show market cards, ensuring high relevance.
+  </Step>
+</Steps>
+
+## Understanding Market Cards
+
+Priced displays two types of market cards depending on the prediction market structure.
+
+<Tabs>
+  <Tab title="Binary Markets">
+    Binary markets have a single YES/NO outcome (e.g., "Will Bitcoin hit $100K in 2025?").
+
+    ### Collapsed View
+    - **Green dot indicator** — Shows the market is active
+    - **Market title** — The prediction question
+    - **YES/NO percentages** — Current probabilities based on live prices
+
+    ### Expanded View
+    Click the arrow to expand and see:
+    - **Buy YES button** — Shows the current buy price in cents (e.g., "Buy YES 65¢")
+    - **Buy NO button** — Shows the current buy price for the opposite outcome
+    - **Volume** — Total trading volume for this market
+    - **Close time** — When the market closes for trading
+
+    <Note>
+      Prices are displayed in cents and represent the cost to buy a $1 share. For example, "Buy YES 65¢" means you pay 65 cents for a share that pays $1 if YES wins.
+    </Note>
+  </Tab>
+
+  <Tab title="Multi-Outcome Markets">
+    Multi-outcome markets have multiple possible outcomes (e.g., "Who will win the election?").
+
+    ### Collapsed View
+    - **Green dot indicator** — Shows the market is active
+    - **Event title** — The overarching event name
+    - **Outcome count** — Number of possible outcomes (e.g., "5 outcomes")
+
+    ### Expanded View
+    Click the arrow to expand and see:
+    - **Outcome list** — Each possible outcome with its own probability
+    - **Individual trade buttons** — YES/NO buttons for each outcome
+    - **Price per outcome** — Separate prices for each possibility
+
+    If there are more than 6 outcomes, the card shows the top 6 most uncertain markets (closest to 50/50) with a "+X more outcomes" indicator.
+
+    <Note>
+      Multi-outcome markets show only the most tradeable outcomes based on price uncertainty. Markets at 3¢ or 97¢ are excluded as they're nearly certain.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Price Updates and Formatting
+
+### Live Price Refresh
+When you expand a market card, Priced automatically fetches the latest prices from Jupiter's prediction markets API.
+
+- **Debounce**: Prices refresh at most once every 10 seconds per card
+- **Flash animation**: Updated prices briefly flash to show they've changed
+- **Collapsed view**: Shows probability percentages
+- **Expanded view**: Shows exact buy prices in cents
+
+### Price Conversion
+Prices are converted from micro-USD (Jupiter's format) to cents for display:
+
+```
+650,000 micro-USD = 65 cents = "YES 65%"
+```
+
+<Warning>
+  Prices update in real-time as the market moves. Always check the expanded view for the latest price before clicking to trade.
+</Warning>
+
+## Executing a Trade
+
+Priced uses Solana Blinks to enable one-click trading without leaving X.
+
+<Steps>
+  <Step title="Expand the market card">
+    Click the arrow on any market card to expand it and see current buy prices.
+  </Step>
+
+  <Step title="Click a trade button">
+    Choose either:
+    - **Buy YES** — You win if the outcome happens
+    - **Buy NO** — You win if the outcome doesn't happen
+    
+    The button shows the current price in cents (e.g., "Buy YES 65¢").
+  </Step>
+
+  <Step title="Solana Blink opens">
+    A Solana Blink modal opens inline via `dial.to`. The Blink shows:
+    - Market title and your selected side (YES or NO)
+    - Default trade amount: **$2 USDC**
+    - Option to enter a custom amount
+    
+    <Note>
+      Trade URLs are formatted as:
+      ```
+      https://dial.to/?action=solana-action:{encoded-action-url}
+      ```
+      The action URL points to Priced's actions server at `api.seerum.ai`.
+    </Note>
+  </Step>
+
+  <Step title="Confirm with your wallet">
+    1. Review the transaction details in the Blink
+    2. Click **Buy** to proceed
+    3. Your Solana wallet (e.g., Phantom, Backpack) prompts you to sign
+    4. Approve the transaction
+    
+    <Warning>
+      Make sure you have enough USDC in your Solana wallet. The USDC mint used is `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`.
+    </Warning>
+  </Step>
+
+  <Step title="Transaction executes on-chain">
+    After you sign:
+    1. The transaction is submitted to the Solana blockchain
+    2. Jupiter keepers fill your order (usually within seconds)
+    3. You receive your prediction market shares
+    
+    The order is executed through Jupiter's prediction markets API, which creates a limit order that keepers fill at the current market price.
+  </Step>
+</Steps>
+
+## Tracking Your Order
+
+After executing a trade, you can track your position in several places:
+
+### On Jupiter
+1. Visit [jup.ag/prediction/profile](https://jup.ag/prediction/profile)
+2. Connect your Solana wallet
+3. View all active positions, PnL, and order history
+
+### On Priced Dashboard
+1. Visit [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio)
+2. Connect your Solana wallet
+3. See consolidated portfolio view with all positions
+
+### Order States
+Your order goes through these states:
+
+1. **Pending** — Transaction submitted, waiting for confirmation
+2. **Filled** — Order executed, shares received
+3. **Active** — Position is open, market hasn't closed yet
+4. **Settled** — Market resolved, position can be claimed
+5. **Claimed** — Winnings withdrawn to your wallet
+
+<Note>
+  Position tracking happens entirely on-chain. Priced doesn't store any order data — everything is read from the Solana blockchain via Jupiter's API.
+</Note>
+
+## Tips for Successful Trading
+
+- **Check prices before trading** — Markets move fast. Always expand the card to see live prices before clicking trade.
+- **Start small** — The default $2 trade is a good starting point. Increase amounts as you get comfortable.
+- **Watch close times** — Avoid markets closing in less than 1 hour unless you're confident.
+- **Look for uncertainty** — Markets near 50/50 offer the most trading opportunity.
+- **Read the full question** — Make sure you understand exactly what you're betting on.
+
+## Troubleshooting
+
+### Market card isn't appearing
+- **Tweet too short**: Minimum 30 characters required after URL stripping
+- **Low match score**: Tweet must score ≥ 0.83 on the reranker to show a card
+- **Extension paused**: Check the Priced popup to ensure matching is active
+
+### Prices not updating
+- **Debounce active**: Wait 10 seconds between price refreshes
+- **Market closed**: Closed markets won't fetch new prices
+- **API error**: Try refreshing the page
+
+### Trade button not working
+- **Wallet not installed**: Install a Solana wallet extension (Phantom, Backpack, etc.)
+- **Pop-up blocked**: Allow pop-ups from `dial.to` in your browser
+- **Network error**: Check your internet connection
+
+## Next Steps
+
+- Learn how to [manage your active positions](/guides/managing-positions)
+- Explore the [portfolio dashboard](/guides/using-portfolio-dashboard)
+- Understand the [matching algorithm](/architecture/matching-algorithm)

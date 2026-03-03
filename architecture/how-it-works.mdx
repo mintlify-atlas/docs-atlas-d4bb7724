@@ -1,0 +1,213 @@
+---
+title: How It Works
+description: Journey from tweet to trade — the complete user flow
+---
+
+This page walks through the entire journey from seeing a tweet on your timeline to executing a prediction market trade.
+
+## Complete Flow
+
+```mermaid
+flowchart TD
+    A[Tweet appears on X timeline] --> B[MutationObserver detects it]
+    B --> C[Extract text, strip URLs, deduplicate]
+    C --> D{Text >= 30 chars?}
+    D -- No --> SKIP[Skip tweet]
+    D -- Yes --> E[Add to batch queue]
+    E --> F{Queue has 10 tweets<br/>OR user scrolls?}
+    F -- Yes --> G[Filter: keep visible + recent tweets]
+    G --> H["POST /match to backend<br/>(up to 15 tweets)"]
+
+    H --> I[Embed tweets with BGE model]
+    I --> J[Cosine similarity vs 1,300+ events]
+    J --> K{Best score >= 0.65?}
+    K -- No --> NOMATCH[No match]
+    K -- Yes --> L[Scan top 50 for viable markets]
+    L --> M[Rerank top 8 with cross-encoder]
+    M --> N{Rerank score >= 0.83?}
+    N -- No --> NOMATCH
+    N -- Yes --> O[Select up to 6 markets]
+
+    O --> P[Render market bar below tweet]
+    P --> Q[User sees YES/NO probabilities]
+    Q --> R[User clicks Trade]
+    R --> S["Solana Blink opens (dial.to)"]
+    S --> T[User signs transaction in wallet]
+    T --> U[Jupiter keepers fill the order]
+    U --> V[Position appears in portfolio]
+```
+
+## Step-by-Step Breakdown
+
+### 1. Tweet Detection
+
+The Chrome extension uses a `MutationObserver` to watch for new tweets appearing on the page.
+
+```typescript
+// extension/src/content/tweet-observer.ts
+const observer = new MutationObserver(() => {
+  const tweets = document.querySelectorAll('article[data-testid="tweet"]');
+  // Extract text from [data-testid="tweetText"]
+});
+```
+
+**Filtering:**
+- Strip URLs (both `https://...` and bare domains)
+- Minimum length: 30 characters after cleaning
+- Deduplicate using text hash (per-session)
+
+### 2. Smart Batching
+
+Tweets are queued and sent in batches for efficiency. The queue flushes when:
+- **10 tweets** accumulated (size trigger)
+- **User scrolls** (debounced by 500ms)
+
+**Visibility prioritization:**
+- Tweets currently visible in viewport are always included
+- Off-screen tweets older than 5 seconds are dropped
+- Maximum 15 tweets per batch sent to backend
+
+<Info>
+The extension uses an `IntersectionObserver` to track which tweets are currently visible. This ensures you only see market cards for tweets you're actually looking at.
+</Info>
+
+### 3. Embedding Generation
+
+The backend embeds each tweet using the BGE model:
+
+```python
+# server/embedder.py
+def embed_batch(self, texts: list[str]) -> np.ndarray:
+    # Tokenize (max 128 tokens)
+    # Run through ONNX model
+    # Mean pooling + L2 normalize
+    # Returns (batch_size, 768) normalized vectors
+```
+
+### 4. Two-Stage Matching
+
+**Stage 1: Cosine Similarity Gate**
+- Compute dot product with all 1,300+ event embeddings
+- Threshold: **0.65** (filters out generic tweets)
+- Fast: single matrix multiply
+
+**Stage 2: Cross-Encoder Reranking**
+- Scan top 50 cosine results for viable markets (status=open, price 3-97 cents)
+- Collect up to 8 viable candidates
+- Score each (tweet, event description) pair with cross-encoder
+- Threshold: **0.83** (high bar to prevent false positives)
+- Safety check: cosine must be >= **0.72** even after reranking
+
+<Note>
+Why two stages? Cosine is fast but can be fooled by keyword overlap. The cross-encoder reads both texts together for true semantic understanding, but it's expensive — the cosine gate eliminates junk early.
+</Note>
+
+### 5. Market Selection
+
+Once an event is matched, we select which markets (outcomes) to show:
+
+1. **Filter**: Only open markets with prices between 3 cents and 97 cents
+2. **Sort by uncertainty**: Markets closest to 50 cents (50/50 odds) are most interesting
+3. **Return top 6**: At most 6 outcomes shown per tweet
+
+```python
+# server/matcher.py:171
+viable.sort(
+    key=lambda m: abs(500000 - (m.get("buyYesPriceUsd") or 500000))
+)
+return viable[:6]
+```
+
+### 6. Market Card Rendering
+
+The extension injects a market card below the tweet:
+
+**Binary markets** (single YES/NO):
+- Collapsed: shows title + YES/NO probability percentages
+- Expanded: shows trade buttons with prices in cents
+
+**Multi-outcome markets** (e.g., election winners):
+- Collapsed: shows event title + outcome count
+- Expanded: lists each outcome with individual YES/NO buttons
+
+**Price formatting:**
+```typescript
+// Backend returns micro-USD (1,000,000 = $1.00)
+const cents = Math.round(microUsd / 10000);
+// Example: 650,000 → 65 cents → "YES 65%"
+```
+
+### 7. Live Price Refresh
+
+When a user expands a market card:
+1. Extension fetches fresh prices from `POST /prices`
+2. Backend queries Jupiter API for up to 6 market IDs
+3. Updated prices flash briefly with CSS animation
+4. **10-second debounce** prevents excessive API calls
+
+### 8. Trade Execution (Solana Blinks)
+
+When the user clicks a trade button:
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Blink as Blink Client (dial.to)
+    participant Actions as Actions Server
+    participant Jupiter as Jupiter API
+
+    User->>Blink: Clicks "Buy YES 65 cents"
+    Blink->>Actions: GET /api/actions/trade/{marketId}
+    Actions-->>Blink: Action metadata (title, buttons, icon)
+    Blink->>User: Shows trade confirmation
+    User->>Blink: Confirms ($2 USDC)
+    Blink->>Actions: POST with user wallet pubkey
+    Actions->>Jupiter: POST /orders (create order)
+    Jupiter-->>Actions: Serialized transaction
+    Actions-->>Blink: Base64 transaction
+    Blink->>User: Sign with wallet
+    User->>Jupiter: Signed transaction submitted
+    Jupiter-->>User: Order filled by keepers
+```
+
+**Trade URL format:**
+```
+https://dial.to/?action=solana-action:{encoded-action-url}
+
+Where action-url is:
+https://api.seerum.ai/api/actions/trade/{marketId}?amount=2000000&side=yes
+```
+
+<Info>
+Jupiter keepers fill the order asynchronously after the user signs. This typically takes a few seconds. The position then appears in the user's portfolio dashboard.
+</Info>
+
+### 9. Portfolio Tracking
+
+Users view their positions on **priced.seerum.ai/portfolio**:
+- Connect Solana wallet
+- View active positions, settled positions, claimable winnings
+- Track PnL over 24h, 1 week, or 1 month
+- Claim winnings or close positions early
+
+## Performance Numbers
+
+| Metric | Value |
+|--------|-------|
+| Tweets per batch | 10 (trigger), 15 (max) |
+| Embedding time | ~50-100ms for 15 tweets |
+| Matching latency | ~150-300ms end-to-end |
+| Cosine gate threshold | 0.65 |
+| Reranker threshold | 0.83 |
+| Markets per event | Up to 6 |
+| Total events indexed | 1,300+ |
+
+## Access Control
+
+The extension is invite-only:
+- Users enter an access code in the popup
+- Code validated against SQLite database (`POST /validate-access`)
+- Valid codes cached locally for 24 hours
+- Extension stays dormant without valid code
+
+See [Chrome Extension → Access Code Flow](/architecture/chrome-extension#access-code-flow) for details.

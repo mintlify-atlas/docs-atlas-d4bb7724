@@ -1,0 +1,219 @@
+---
+title: 'Solana Actions Overview'
+description: 'Understanding Solana Actions and Blinks for prediction market trading'
+---
+
+## What are Solana Actions?
+
+Solana Actions are a protocol for creating interactive blockchain transactions that can be embedded in websites, social media, and messaging apps. They enable users to perform on-chain transactions directly from any interface without leaving the context.
+
+## What are Blinks?
+
+**Blinks** (Blockchain Links) are shareable URLs that render interactive UIs for Solana Actions. When shared on compatible platforms (Twitter/X, Discord, wallets), they unfold into rich trading interfaces.
+
+### Example Blink URL
+
+```
+https://api.seerum.ai/api/actions/trade/mkt_btc_150k_yes
+```
+
+When this URL is shared on Twitter, it renders as an interactive card with:
+- Market title and description
+- Current YES/NO prices
+- Trading buttons (Buy YES, Buy NO)
+- Custom amount input
+
+## Protocol Specification
+
+Solana Actions follow the **Actions v2.4** specification:
+
+- **GET Request**: Returns action metadata (title, icon, buttons)
+- **POST Request**: Creates a transaction for the user to sign
+- **CORS Support**: Full cross-origin support with blockchain IDs
+- **Versioning**: Uses `x-action-version: 2.4` header
+
+## Action Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Client
+    participant API
+    participant Jupiter
+    participant Solana
+    
+    User->>Client: Clicks Blink URL
+    Client->>API: GET /api/actions/trade/{marketId}
+    API->>API: Fetch market details
+    API->>Client: Return action metadata
+    Client->>User: Display trading UI
+    User->>Client: Clicks "Buy YES" button
+    Client->>API: POST with user wallet & amount
+    API->>Jupiter: Create order transaction
+    Jupiter->>API: Return serialized transaction
+    API->>Client: Return transaction
+    Client->>User: Request signature
+    User->>Client: Signs transaction
+    Client->>Solana: Submit signed transaction
+    Solana->>User: Position filled by keepers
+```
+
+## Action Metadata
+
+The GET endpoint returns metadata that defines the trading interface:
+
+```typescript
+interface ActionGetResponse {
+  type: "action";
+  icon: string;           // Market image URL
+  title: string;          // Event title
+  description: string;    // Market details with prices
+  label: "Trade";
+  links: {
+    actions: Action[];    // Trading buttons
+  };
+}
+```
+
+## Action Types
+
+Priced implements several action types:
+
+1. **Fixed Amount Actions**: Quick trades with preset amounts
+   - "Buy YES — 2 USDC"
+   - "Buy NO — 2 USDC"
+
+2. **Custom Amount Actions**: User-specified amounts
+   - "Buy YES" with amount input field
+   - "Buy NO" with amount input field
+
+## Transaction Creation
+
+The POST endpoint creates a transaction by:
+
+1. Parsing query parameters (amount, side)
+2. Calling Jupiter Prediction Markets API
+3. Receiving a serialized Solana transaction
+4. Returning it to the client for signing
+
+## CORS Headers
+
+All action endpoints include proper CORS headers:
+
+```typescript
+const headers = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "*",
+  "x-blockchain-ids": "mainnet",
+  "x-action-version": "2.4"
+};
+```
+
+## Blockchain Configuration
+
+- **Network**: Solana Mainnet
+- **Token**: USDC (EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v)
+- **Settlement**: Jupiter keepers fill positions automatically
+
+## Integration Points
+
+### Twitter/X
+
+Blinks automatically unfold on Twitter when:
+- The URL matches a registered Action domain
+- The user has a compatible wallet extension
+- The Action endpoint returns valid metadata
+
+### Discord
+
+Blinks can be shared in Discord channels and render as embedded cards with trading buttons.
+
+### Wallet Apps
+
+Mobile wallet apps (Phantom, Solflare, etc.) can browse and interact with Blinks directly.
+
+## Error Handling
+
+Actions handle errors gracefully:
+
+```typescript
+// Market not found
+Response.json(
+  { message: "Market not found" },
+  { status: 404, headers }
+);
+
+// Invalid amount
+Response.json(
+  { message: "Invalid amount" },
+  { status: 400, headers }
+);
+
+// Jupiter API error
+Response.json(
+  { message: `Order failed: ${status} — ${error}` },
+  { status: 400, headers }
+);
+```
+
+## Security Considerations
+
+1. **User Signatures**: All transactions require user approval and signature
+2. **No Private Keys**: The API never handles private keys
+3. **Transaction Transparency**: Users see full transaction details before signing
+4. **Rate Limiting**: Jupiter API enforces rate limits
+
+## Testing Actions
+
+You can test Blinks using:
+
+1. **Dialect Blinks Inspector**: [https://inspector.dialect.to](https://inspector.dialect.to)
+2. **Twitter/X**: Share the URL in a tweet
+3. **Local Testing**: Use the Solana Actions SDK
+
+## Best Practices
+
+1. **Clear Pricing**: Always show current market prices
+2. **Amount Validation**: Validate amounts before creating transactions
+3. **Error Messages**: Provide helpful error messages to users
+4. **Loading States**: Handle async operations with loading indicators
+5. **Mobile Optimization**: Ensure actions work on mobile wallets
+
+## Related Documentation
+
+- [Trade Action Endpoint](/api/trade-action) - Detailed API reference
+- [Solana Actions Spec](https://solana.com/docs/advanced/actions) - Official specification
+- [Jupiter Prediction Markets](https://jup.ag/prediction) - Market data source
+
+## Example Implementations
+
+### Sharing a Blink on Twitter
+
+```typescript
+const marketId = "mkt_btc_150k_yes";
+const blinkUrl = `https://api.seerum.ai/api/actions/trade/${marketId}`;
+
+// Share on Twitter
+const tweetUrl = `https://twitter.com/intent/tweet?text=Trade this market: ${encodeURIComponent(blinkUrl)}`;
+window.open(tweetUrl);
+```
+
+### Creating a Custom Blink
+
+```typescript
+// Find relevant markets for a tweet
+const matchRes = await fetch('https://api.seerum.ai/match', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    tweets: [{ id: '123', text: 'Bitcoin to $150k?' }]
+  })
+});
+
+const data = await matchRes.json();
+const marketId = data.matches[0].markets[0].marketId;
+
+// Generate Blink URL
+const blinkUrl = `https://api.seerum.ai/api/actions/trade/${marketId}`;
+```

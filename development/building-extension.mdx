@@ -1,0 +1,436 @@
+---
+title: Building the Extension
+description: Build, test, and debug the Priced Chrome extension
+---
+
+This guide covers the extension build process, testing workflows, and debugging strategies for local development.
+
+## Build Commands
+
+The extension uses esbuild for fast TypeScript compilation. All build commands are run from the `extension/` directory:
+
+### Production Build
+
+Create optimized bundles for distribution:
+
+```bash
+cd extension
+npm run build
+```
+
+**Output:**
+```
+Built dist/content.js (52.3 KB)
+Built dist/popup.js (14.7 KB)
+```
+
+**Optimizations applied:**
+- Minification (removes whitespace, shortens names)
+- Tree-shaking (removes unused imports)
+- Dead code elimination
+- No source maps (smaller bundle size)
+
+<Note>
+  Production builds are committed to `dist/` so users can install without running `npm build`.
+</Note>
+
+### Watch Mode
+
+Auto-rebuild on file changes for active development:
+
+```bash
+npm run watch
+```
+
+**Output:**
+```
+Watching for changes...
+[watch] build finished, watching for changes...
+```
+
+**Features:**
+- Rebuilds on any `.ts` file change
+- Includes source maps for debugging
+- No minification (easier to read in DevTools)
+- ~100ms rebuild time
+
+<Warning>
+  After each rebuild, you must reload the extension in Chrome (see below).
+</Warning>
+
+## Build Configuration
+
+The build is configured in `extension/build.mjs`:
+
+```javascript build.mjs
+import { build, context } from "esbuild";
+
+const shared = {
+  bundle: true,              // Combine all imports into one file
+  target: "chrome120",       // Use modern JS features
+  format: "iife",            // Wrap in function (no globals)
+  minify: !isWatch,          // Minify for production
+  sourcemap: isWatch,        // Source maps in dev mode
+  loader: { ".json": "json" } // Support JSON imports
+};
+
+const contentConfig = {
+  ...shared,
+  entryPoints: ["src/content/index.ts"],
+  outfile: "dist/content.js"
+};
+
+const popupConfig = {
+  ...shared,
+  entryPoints: ["src/popup.ts"],
+  outfile: "dist/popup.js"
+};
+```
+
+### Build Targets
+
+**Two separate bundles:**
+1. `dist/content.js` - Content script injected into x.com
+2. `dist/popup.js` - Popup UI script
+
+**Why separate bundles?**
+- Content script is larger (~50KB) with DOM manipulation logic
+- Popup is smaller (~15KB) and only needs UI logic
+- Keeps contexts isolated (no shared global state)
+
+## Loading the Extension in Chrome
+
+After building, load the extension into Chrome:
+
+<Steps>
+  <Step title="Open Chrome Extensions page">
+    Navigate to `chrome://extensions/` or:
+    - Click ⋮ (three dots) → Extensions → Manage Extensions
+  </Step>
+
+  <Step title="Enable Developer Mode">
+    Toggle the **Developer mode** switch in the top-right corner
+    
+    This enables:
+    - Load unpacked extensions
+    - View extension console logs
+    - Hot reload extensions
+  </Step>
+
+  <Step title="Load unpacked extension">
+    Click **Load unpacked** button (top-left)
+    
+    Select the `extension/` folder (not `dist/`, the entire `extension/` folder)
+    
+    <Note>
+      Chrome reads `manifest.json` which points to `dist/content.js` and `dist/popup.js`.
+    </Note>
+  </Step>
+
+  <Step title="Verify installation">
+    You should see:
+    - **Priced by Seerum** in the extension list
+    - Extension icon in the toolbar
+    - Status: "Errors" should be blank
+  </Step>
+</Steps>
+
+## Reloading After Changes
+
+When you modify TypeScript source files:
+
+<Steps>
+  <Step title="Save your changes">
+    esbuild watch will detect changes and rebuild automatically
+    
+    Watch for console output:
+    ```
+    [watch] build finished (123ms)
+    ```
+  </Step>
+
+  <Step title="Reload the extension">
+    Go to `chrome://extensions/` and click the **reload icon** (↻) on the Priced card
+    
+    Or use keyboard shortcut:
+    - Press `Ctrl+R` (Windows/Linux) or `Cmd+R` (Mac) while focused on the extensions page
+  </Step>
+
+  <Step title="Refresh x.com tab">
+    Press `F5` or `Ctrl+R` to reload the x.com page
+    
+    <Warning>
+      Content scripts are injected on page load. You must refresh the page to see changes.
+    </Warning>
+  </Step>
+
+  <Step title="Test your changes">
+    Scroll your X timeline and verify market cards appear
+  </Step>
+</Steps>
+
+## Testing on x.com
+
+Once loaded, test the extension on x.com:
+
+### Basic Functionality Test
+
+<Steps>
+  <Step title="Navigate to x.com">
+    Open [https://x.com](https://x.com) in a new tab
+  </Step>
+
+  <Step title="Open extension popup">
+    Click the Priced icon in the toolbar
+    
+    Enter access code: `GRAVEYARD`
+    
+    Click **Activate**
+  </Step>
+
+  <Step title="Scroll your timeline">
+    Scroll through your feed and look for market cards appearing below tweets
+    
+    Cards appear on tweets about:
+    - Elections ("Who will win the 2024 election?")
+    - Crypto prices ("Bitcoin to $100k?")
+    - Sports ("Will Lakers make playoffs?")
+    - Current events
+  </Step>
+
+  <Step title="Expand a market card">
+    Click on a collapsed card to expand and see trade buttons
+    
+    Verify:
+    - Trade buttons show YES/NO percentages
+    - Prices update on expand (check Network tab)
+    - Blink URL opens on click
+  </Step>
+</Steps>
+
+### Testing Specific Features
+
+<Tabs>
+  <Tab title="Batching">
+    Test batch queue behavior:
+    
+    1. Open DevTools Console (F12)
+    2. Scroll quickly through your feed
+    3. Look for batch POST requests in Network tab
+    4. Verify batches are ~10-15 tweets max
+    
+    Expected output in console:
+    ```
+    [PRICED] Flushing batch: 10 tweets
+    [PRICED] Match response: 3 matches in 234ms
+    ```
+  </Tab>
+
+  <Tab title="Visibility Filtering">
+    Test that invisible tweets are dropped:
+    
+    - Scroll fast past 20+ tweets
+    - Check Network tab for POST /match
+    - Verify request body has less than 15 tweets (some dropped)
+    
+    Only visible tweets and recently added tweets should be sent.
+  </Tab>
+
+  <Tab title="Price Refresh">
+    Test live price updates:
+    
+    - Find a collapsed market card
+    - Click to expand
+    - Watch Network tab for POST /prices
+    - Verify prices update with brief animation
+    - Click expand again within 10s
+    - No new request (debounced)
+  </Tab>
+
+  <Tab title="Access Code">
+    Test invite code validation:
+    
+    - Open popup, enter invalid code: `INVALID`
+    - Verify error message appears
+    - Check Network tab for POST /validate-access (401)
+    - Enter valid code: `GRAVEYARD`
+    - Verify success message and activation
+  </Tab>
+</Tabs>
+
+## Debugging Tips
+
+### Console Logging
+
+The extension logs key events to the browser console:
+
+```typescript
+console.log('[PRICED] Activating extension');
+console.log('[PRICED] Found tweet:', text);
+console.log('[PRICED] Flushing batch:', tweets.length);
+console.log('[PRICED] Match response:', matches);
+console.error('[PRICED] API error:', error);
+```
+
+**View logs:**
+1. Open x.com
+2. Press F12 → Console tab
+3. Filter by `PRICED` to see only extension logs
+
+### Network Inspector
+
+Monitor API calls:
+
+1. F12 → Network tab
+2. Filter: `api.seerum.ai`
+3. Click on a request to see:
+   - Request payload (tweet texts)
+   - Response body (matched markets)
+   - Timing breakdown
+
+### Elements Inspector
+
+Inspect injected market cards:
+
+1. F12 → Elements tab
+2. Find a tweet with a market card
+3. Expand the DOM tree:
+   ```html
+   <article data-testid="tweet">
+     ...
+   </article>
+   <div class="priced-market-bar">
+     <div class="market-title">...</div>
+     <button data-side="yes">YES 65%</button>
+   </div>
+   ```
+
+### Source Maps
+
+When running in watch mode, source maps allow debugging TypeScript:
+
+1. F12 → Sources tab
+2. Navigate to `webpack://` or `chrome-extension://`
+3. Find your TypeScript source files
+4. Set breakpoints by clicking line numbers
+5. Trigger the code path (e.g., scroll to flush batch)
+
+## Common Issues
+
+<AccordionGroup>
+  <Accordion title="Extension icon is gray/disabled">
+    Possible causes:
+    - Content script not running (wrong page)
+    - JavaScript error on load
+    
+    **Fix:**
+    1. Check you're on x.com or twitter.com
+    2. Open Console (F12) and look for errors
+    3. Reload extension on chrome://extensions/
+  </Accordion>
+
+  <Accordion title="Market cards not appearing">
+    Possible causes:
+    - No matches found (tweets too generic)
+    - Access code not validated
+    - Backend not running
+    
+    **Debug:**
+    1. Check Network tab for POST /match requests
+    2. If no requests: access code issue (check popup)
+    3. If requests return empty matches: backend is working, tweets just don't match markets
+    4. If requests fail: backend is down (check `curl http://localhost:8000/health`)
+  </Accordion>
+
+  <Accordion title="Tweets being matched incorrectly">
+    Matching thresholds may be too low.
+    
+    **Adjust in backend** (`server/matcher.py`):
+    ```python
+    COSINE_GATE = 0.70  # Increase from 0.65 (stricter)
+    RERANK_THRESHOLD = 0.85  # Increase from 0.83
+    ```
+    
+    Restart backend and test again.
+  </Accordion>
+
+  <Accordion title="Build fails with TypeScript errors">
+    ```
+    ERROR: Could not resolve "./config"
+    ```
+    
+    **Fix:**
+    - Ensure all imports use correct paths
+    - Check for circular dependencies
+    - Run `npm install` to ensure esbuild is installed
+  </Accordion>
+
+  <Accordion title="Extension crashes Chrome tab">
+    Likely an infinite loop in MutationObserver.
+    
+    **Fix:**
+    - Check `tweet-observer.ts` for recursive mutations
+    - Ensure you're not modifying the DOM while observing
+    - Add guard clauses:
+      ```typescript
+      if (mutation.target.closest('.priced-market-bar')) {
+        continue; // Don't observe our own injected elements
+      }
+      ```
+  </Accordion>
+</AccordionGroup>
+
+## Performance Testing
+
+### Measure Bundle Size
+
+```bash
+cd extension
+npm run build
+ls -lh dist/
+```
+
+Target sizes:
+- `content.js` < 100KB (currently ~50KB)
+- `popup.js` < 30KB (currently ~15KB)
+
+### Profile Runtime Performance
+
+1. Open x.com
+2. F12 → Performance tab
+3. Click Record (⏺)
+4. Scroll through timeline for 10 seconds
+5. Stop recording
+6. Look for:
+   - Long tasks (>50ms) - optimize batching
+   - Excessive layouts - reduce DOM manipulation
+   - Memory leaks - check event listener cleanup
+
+### Test with Throttling
+
+Simulate slow connections:
+
+1. F12 → Network tab
+2. Change throttling: Fast 3G or Slow 3G
+3. Reload x.com
+4. Verify:
+   - Extension still activates
+   - API calls timeout gracefully (5s timeout)
+   - UI remains responsive
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Extension Architecture" icon="puzzle-piece" href="/development/extension-architecture">
+    Deep dive into the extension codebase
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    Set up the matching API locally
+  </Card>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Submit bug fixes and improvements
+  </Card>
+  <Card title="Privacy & Security" icon="shield-check" href="/development/privacy-security">
+    Understand extension permissions
+  </Card>
+</CardGroup>

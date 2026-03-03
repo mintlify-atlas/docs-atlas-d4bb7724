@@ -1,0 +1,295 @@
+---
+title: Embedding Model
+description: BGE model architecture, ONNX runtime, and 768-dimensional vector generation
+---
+
+The embedding model converts tweet text and event descriptions into 768-dimensional vectors for semantic similarity matching.
+
+## Model Overview
+
+**Model**: [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5)
+
+| Property | Value |
+|----------|-------|
+| Dimensions | 768 |
+| Max tokens | 128 (tweets are short) |
+| Runtime | ONNX Runtime (CPU only) |
+| Model size | ~200 MB (ONNX) |
+| Framework | No PyTorch needed (~400MB savings) |
+| Pooling | Mean pooling (weighted by attention mask) |
+| Normalization | L2 normalize (unit vectors) |
+
+<Info>
+ONNX Runtime provides similar inference speed to PyTorch for small batches but with significantly smaller deployment footprint.
+</Info>
+
+## Embedding Pipeline
+
+```mermaid
+flowchart LR
+    A["Tweet text"] --> B["Tokenizer<br/>(max 128 tokens)"]
+    B --> C["ONNX Runtime<br/>(CPU inference)"]
+    C --> D["Token embeddings<br/>(seq_len x 768)"]
+    D --> E["Mean pooling<br/>(weighted by attention mask)"]
+    E --> F["L2 normalize"]
+    F --> G["768-dim unit vector"]
+```
+
+## Implementation
+
+### Embedder Class
+
+```python
+# server/embedder.py:15
+class Embedder:
+    def __init__(self):
+        model_path = os.path.join(DATA_DIR, "model.onnx")
+        if not os.path.exists(model_path):
+            self._download_model(model_path)
+        
+        # ONNX Runtime session (CPU only)
+        self.session = ort.InferenceSession(
+            model_path,
+            providers=["CPUExecutionProvider"],
+        )
+        
+        # HuggingFace tokenizer
+        self.tokenizer = Tokenizer.from_pretrained("BAAI/bge-base-en-v1.5")
+        self.tokenizer.enable_padding(length=128)
+        self.tokenizer.enable_truncation(max_length=128)
+```
+
+**Auto-download** (server/embedder.py:29):
+```python
+def _download_model(self, dest: str):
+    from huggingface_hub import hf_hub_download
+    
+    hf_hub_download(
+        "BAAI/bge-base-en-v1.5",
+        "onnx/model.onnx",
+        local_dir=DATA_DIR,
+    )
+```
+
+If `model.onnx` doesn't exist, it's downloaded from HuggingFace Hub on first init.
+
+### Batch Embedding
+
+```python
+# server/embedder.py:50
+def embed_batch(self, texts: list[str]) -> np.ndarray:
+    """Embed a batch of texts and return normalized embeddings."""
+    
+    # Tokenize
+    encoded = self.tokenizer.encode_batch(texts)
+    input_ids = np.array([e.ids for e in encoded], dtype=np.int64)
+    attention_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+    token_type_ids = np.zeros_like(input_ids)
+    
+    # Run through ONNX model
+    outputs = self.session.run(
+        None,
+        {
+            "input_ids": input_ids,
+            "attention_mask": attention_mask,
+            "token_type_ids": token_type_ids,
+        },
+    )
+    
+    # Mean pooling
+    token_embeddings = outputs[0]  # (batch_size, seq_len, 768)
+    mask_expanded = attention_mask[:, :, np.newaxis].astype(np.float32)
+    sum_embeddings = np.sum(token_embeddings * mask_expanded, axis=1)
+    sum_mask = np.sum(mask_expanded, axis=1)
+    embeddings = sum_embeddings / sum_mask
+    
+    # L2 normalize
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    embeddings = embeddings / norms
+    
+    return embeddings  # (batch_size, 768)
+```
+
+## Tokenization
+
+### Max Tokens
+
+Tweets are short, so we use a max length of **128 tokens**:
+
+```python
+self.tokenizer.enable_padding(length=128)
+self.tokenizer.enable_truncation(max_length=128)
+```
+
+**Why 128?**
+- Most tweets are < 280 characters (< 80 tokens after tokenization)
+- Event descriptions are 1-2 sentences (< 50 tokens)
+- 128 provides headroom without wasting compute
+
+### Padding
+
+All sequences are padded to exactly 128 tokens for efficient batching:
+
+```python
+input_ids = np.array([e.ids for e in encoded], dtype=np.int64)
+# Shape: (batch_size, 128)
+```
+
+## Mean Pooling
+
+After the ONNX model runs, we get token-level embeddings:
+
+```python
+token_embeddings = outputs[0]  # (batch_size, seq_len, 768)
+```
+
+We convert these to sentence-level embeddings using **mean pooling**:
+
+```python
+# Weight by attention mask (ignore padding tokens)
+mask_expanded = attention_mask[:, :, np.newaxis].astype(np.float32)
+sum_embeddings = np.sum(token_embeddings * mask_expanded, axis=1)
+sum_mask = np.sum(mask_expanded, axis=1)
+embeddings = sum_embeddings / sum_mask  # (batch_size, 768)
+```
+
+**Why mean pooling?**
+- Attention mask ensures padding tokens don't contribute
+- Average captures overall sentence meaning better than CLS token
+- Standard practice for BGE models
+
+## L2 Normalization
+
+Embeddings are normalized to unit length:
+
+```python
+norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+embeddings = embeddings / norms
+```
+
+**Why normalize?**
+- Makes cosine similarity equivalent to dot product (faster)
+- Cosine similarity = `embedding1 @ embedding2.T` when normalized
+- Prevents magnitude from dominating similarity scores
+
+<Note>
+After normalization, all embeddings have length 1. Cosine similarity becomes a simple dot product, which is a single matrix multiply.
+</Note>
+
+## ONNX Runtime
+
+### Why ONNX?
+
+| Benefit | Description |
+|---------|-------------|
+| **Smaller deployment** | ~400MB smaller than PyTorch + transformers |
+| **CPU optimized** | Fast inference on CPU (no GPU needed) |
+| **Portable** | Single `.onnx` file, no model config/weights split |
+| **Production-ready** | Used by Microsoft, Meta, Hugging Face in production |
+
+### Session Configuration
+
+```python
+self.session = ort.InferenceSession(
+    model_path,
+    providers=["CPUExecutionProvider"],
+)
+```
+
+**CPUExecutionProvider**: Optimized CPU inference (no CUDA/TensorRT needed).
+
+## Batch Processing
+
+The embedder processes multiple texts in a single forward pass:
+
+```python
+# Embed 15 tweets in one batch
+texts = ["tweet 1", "tweet 2", ..., "tweet 15"]
+embeddings = embedder.embed_batch(texts)  # (15, 768)
+```
+
+**Performance**:
+- Single tweet: ~10-15ms
+- 15 tweets (batch): ~50-100ms
+- **6-10x faster** than processing individually
+
+## Usage Examples
+
+### Embedding Tweets (Runtime)
+
+```python
+# server/main.py:122
+texts = [clean_tweet_text(t.text) for t in req.tweets]
+tweet_embeddings = embedder.embed_batch(texts)  # (batch_size, 768)
+```
+
+### Generating Event Embeddings (Pipeline)
+
+```python
+# server/generate_embeddings.py
+embedder = Embedder()
+embeddings = []
+
+for i in range(0, len(texts), 32):
+    batch = texts[i:i+32]
+    batch_embeddings = embedder.embed_batch(batch)
+    embeddings.append(batch_embeddings)
+
+all_embeddings = np.vstack(embeddings)  # (N, 768)
+np.save("event-embeddings.npy", all_embeddings)
+```
+
+## Performance Metrics
+
+| Metric | Value |
+|--------|-------|
+| Single tweet embedding | ~10-15ms |
+| 15 tweets (batch) | ~50-100ms |
+| 32 events (batch) | ~80-150ms |
+| Model size (ONNX) | ~200 MB |
+| Memory usage | ~500 MB |
+| CPU threads | Auto (uses all available) |
+
+## Cosine Similarity
+
+After embedding, we compute cosine similarity between tweet and event embeddings:
+
+```python
+# server/matcher.py:82
+scores = embedding @ self.event_embeddings.T  # (1, N)
+```
+
+**Why it works**:
+- Both embeddings are L2 normalized (unit vectors)
+- Dot product of unit vectors = cosine similarity
+- Range: [-1, 1] where 1 = identical meaning, -1 = opposite, 0 = unrelated
+
+**Fast computation**:
+- Single matrix multiply for all 1,300+ events
+- NumPy uses optimized BLAS libraries (Intel MKL on CPU)
+- ~1-2ms for 1,300 events
+
+## Model Choice: Why BGE?
+
+**Alternatives considered**:
+- `all-MiniLM-L6-v2` (smaller, 384-dim, but lower quality)
+- `text-embedding-ada-002` (OpenAI, requires API calls, costly)
+- `gte-large` (1024-dim, larger but marginal gains)
+
+**Why BGE-base-en-v1.5**:
+- Best balance of quality vs size (768-dim)
+- Trained specifically for semantic search
+- MTEB leaderboard top performer in its class
+- Free, open-source, runs locally
+- Well-supported ONNX export
+
+<Info>
+BGE (BAAI General Embedding) models are state-of-the-art open-source embeddings developed by Beijing Academy of Artificial Intelligence.
+</Info>
+
+## Key Files
+
+- `server/embedder.py:15` — Embedder class initialization
+- `server/embedder.py:50` — Batch embedding function
+- `server/embedder.py:29` — Auto-download from HuggingFace
+- `server/generate_embeddings.py` — Embedding generation script

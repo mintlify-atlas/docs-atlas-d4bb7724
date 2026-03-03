@@ -1,0 +1,99 @@
+---
+title: System Overview
+description: High-level architecture of Priced's four-service system
+---
+
+Priced is composed of four services that work together to detect tweets, match them to prediction markets, and enable one-click trading:
+
+```mermaid
+graph LR
+    subgraph Browser
+        EXT[Chrome Extension]
+    end
+
+    subgraph Backend["api.seerum.ai"]
+        API[Python FastAPI<br/>Matching + Prices + Access]
+        ACT[Next.js Actions Server<br/>Solana Blinks]
+    end
+
+    subgraph External
+        JUP[Jupiter Prediction<br/>Markets API]
+    end
+
+    subgraph Web["priced.seerum.ai"]
+        WEBAPP[Next.js Web App<br/>Landing + Portfolio]
+    end
+
+    EXT -- "POST /match<br/>(batch of tweets)" --> API
+    EXT -- "POST /prices<br/>(live prices)" --> API
+    EXT -- "Trade button click" --> ACT
+    ACT -- "Create order" --> JUP
+    API -- "Fetch prices" --> JUP
+    WEBAPP -- "Positions, PnL,<br/>claim, close" --> JUP
+```
+
+## Services
+
+| Service | Tech Stack | Deployment | Purpose |
+|---------|-----------|------------|----------|
+| **Chrome Extension** | TypeScript + esbuild | User's browser | Detects tweets, shows market cards, links to trades |
+| **Matching Backend** | Python FastAPI + ONNX | api.seerum.ai | Embeds tweets, matches to markets, serves prices |
+| **Actions Server** | Next.js | api.seerum.ai | Implements Solana Blinks protocol for one-click trading |
+| **Web App** | Next.js 16 | priced.seerum.ai | Landing page + wallet-gated portfolio dashboard |
+
+<Note>
+The Chrome Extension and Matching Backend are the core components that power the tweet-to-market matching experience.
+</Note>
+
+## Data Flow
+
+1. **Tweet Detection**: MutationObserver in the Chrome extension watches for new tweets on X.com
+2. **Batching**: Tweets are queued and sent in batches of up to 15 to the matching backend
+3. **Embedding**: Backend embeds tweet text using BGE model (768-dimensional vectors)
+4. **Matching**: Two-stage matching (cosine similarity + cross-encoder reranking) finds best market
+5. **Rendering**: Extension injects market cards below matching tweets
+6. **Trading**: User clicks trade button → Solana Blink opens → transaction signed → Jupiter fills order
+7. **Portfolio**: Users view positions and PnL on the web dashboard
+
+## External Dependencies
+
+### Jupiter Prediction Markets API
+Priced integrates with Jupiter's prediction market platform for:
+- Market data ingestion (daily sync)
+- Live pricing
+- Order creation and execution
+- Position tracking
+
+### ONNX Runtime
+Both AI models run on ONNX Runtime for:
+- CPU-only inference (no GPU needed)
+- ~400MB smaller than PyTorch
+- Fast batch processing
+
+## Deployment Architecture
+
+The backend services run on a single VPS managed by PM2:
+
+```bash
+# PM2 Process List
+1. python-backend     # FastAPI on port 8000
+2. actions-server     # Next.js on port 3000  
+3. jupiter-sync-cron  # Daily sync at 6 AM UTC
+```
+
+<Info>
+The data pipeline runs daily at 6 AM UTC to fetch fresh markets from Jupiter, generate embeddings, and hot-reload the matching backend without downtime.
+</Info>
+
+## File Structure
+
+```
+priced/
+├── extension/          # Chrome extension (TypeScript)
+├── server/            # FastAPI matching backend (Python)
+├── actions-server/    # Solana Blinks server (Next.js)
+├── scripts/           # Data pipeline scripts
+└── docs/              # Architecture documentation
+```
+
+See the [File Map](/architecture/overview#file-map) section in ARCHITECTURE.md for detailed file structure.

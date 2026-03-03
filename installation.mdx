@@ -1,0 +1,346 @@
+---
+title: Installation
+description: How to install Priced on Chrome, Brave, and Edge
+---
+
+Priced is available on the Chrome Web Store and can also be installed manually in developer mode.
+
+## Chrome Web Store Installation
+
+<Note>
+**Recommended for most users** — One-click install with automatic updates.
+</Note>
+
+<Steps>
+  <Step title="Download from Chrome Web Store">
+    
+    Visit the Chrome Web Store and click **Add to Chrome**:
+    
+    👉 [Download Priced](https://chromewebstore.google.com/detail/priced-by-seerum/gdlbhdololkgfmgbicopfkhcmilpcfkp)
+    
+    <Info>
+    Works on:
+    - Google Chrome
+    - Brave Browser
+    - Microsoft Edge
+    - Any Chromium-based browser
+    </Info>
+    
+  </Step>
+  
+  <Step title="Confirm Installation">
+    
+    Click **Add Extension** when prompted.
+    
+    The Priced icon will appear in your browser toolbar.
+    
+  </Step>
+  
+  <Step title="Enter Invite Code">
+    
+    Click the Priced icon and enter the public invite code:
+    
+    ```text
+    GRAVEYARD
+    ```
+    
+    Click **Activate** to save the code.
+    
+    <Info>
+    The code is validated with the backend and cached locally for 24 hours. After 24 hours, the extension will re-validate automatically without incrementing the usage counter.
+    </Info>
+    
+  </Step>
+  
+  <Step title="Start Trading">
+    
+    Head to [x.com](https://x.com) and scroll your feed.
+    
+    Market cards will appear automatically below matched tweets!
+    
+  </Step>
+</Steps>
+
+## Manual Installation (Developer Mode)
+
+<Warning>
+Only use developer mode if you want to modify the extension source code or if you can't access the Chrome Web Store.
+</Warning>
+
+### Prerequisites
+
+You'll need:
+- Google Chrome, Brave, or Edge
+- The Priced source code (download from GitHub)
+
+### Step 1: Download the Source Code
+
+<Steps>
+  <Step title="Clone or Download">
+    
+    **Option 1: Clone with Git**
+    
+    ```bash
+    git clone https://github.com/saurrx/priced.git
+    cd priced
+    ```
+    
+    **Option 2: Download ZIP**
+    
+    1. Go to the [Priced GitHub repo](https://github.com/saurrx/priced)
+    2. Click the green **Code** button
+    3. Click **Download ZIP**
+    4. Unzip the downloaded file
+    
+  </Step>
+</Steps>
+
+### Step 2: Load the Extension
+
+<Steps>
+  <Step title="Open Extension Management">
+    
+    Open your browser and navigate to:
+    
+    ```text
+    chrome://extensions/
+    ```
+    
+    (Works in Chrome, Brave, and Edge)
+    
+  </Step>
+  
+  <Step title="Enable Developer Mode">
+    
+    Toggle **Developer mode** in the top-right corner.
+    
+    <img src="https://developer.chrome.com/static/docs/extensions/get-started/tutorial/hello-world/image/extensions-page-e0d64d89a6acf_1920.png" alt="Developer mode toggle" />
+    
+  </Step>
+  
+  <Step title="Load Unpacked Extension">
+    
+    Click **Load unpacked** and select the `extension` folder from the Priced source code.
+    
+    <Warning>
+    Select the **`extension`** folder, not the root `priced` folder. The manifest.json file must be directly inside the selected folder.
+    </Warning>
+    
+  </Step>
+  
+  <Step title="Verify Installation">
+    
+    You should see the Priced extension appear in your extensions list:
+    
+    - **Name**: Priced by Seerum
+    - **Version**: 0.2.0
+    - **ID**: (will be auto-generated)
+    
+    The Priced icon will appear in your browser toolbar.
+    
+  </Step>
+</Steps>
+
+### Step 3: Build from Source (Optional)
+
+<Info>
+The extension ships with pre-built JavaScript in `extension/dist/`. You only need to rebuild if you're modifying the TypeScript source code.
+</Info>
+
+If you want to modify and rebuild the extension:
+
+```bash
+cd extension
+npm install
+npm run build    # Production build
+# OR
+npm run watch    # Development mode with auto-rebuild
+```
+
+The source code is in `extension/src/` (TypeScript). The build outputs to `extension/dist/`.
+
+## Getting an Invite Code
+
+### Public Access Code
+
+The public invite code is:
+
+```text
+GRAVEYARD
+```
+
+This code is available to everyone and has unlimited uses.
+
+### Request Additional Codes
+
+To request a private invite code:
+
+1. Join our [Telegram community](https://t.me/+7EFz5w6MPfZiZmE1)
+2. Follow [@seerumAI](https://x.com/seerumAI) on X
+
+### How Access Codes Work
+
+When you enter an invite code:
+
+1. The extension sends a validation request to `https://api.seerum.ai/validate-access`
+2. The backend checks the code against a SQLite database
+3. If valid, the usage counter is atomically incremented
+4. The code and timestamp are saved to `chrome.storage` with a 24-hour TTL
+5. After 24 hours, the extension re-validates automatically (without incrementing the counter)
+
+<Info>
+Codes can have a maximum usage limit (0 = unlimited). The `GRAVEYARD` code has unlimited uses.
+</Info>
+
+## Permissions Explained
+
+Priced requires minimal permissions:
+
+| Permission | Purpose |
+|------------|--------|
+| `storage` | Save your invite code and preferences locally |
+| `host_permissions` (api.seerum.ai) | Communicate with the matching backend to find relevant markets |
+
+<Note>
+**What Priced does NOT have access to:**
+- No `tabs` permission (can't see your browsing history)
+- No `scripting` permission (can't inject code into other sites)
+- No `webRequest` permission (can't intercept network traffic)
+- No clipboard access
+- Content scripts only run on `x.com` and `twitter.com`
+</Note>
+
+## Troubleshooting
+
+### Market Cards Not Appearing
+
+<Steps>
+  <Step title="Check Extension Status">
+    
+    Click the Priced icon in your toolbar. You should see:
+    - Green dot with "Active" status
+    - Live market count
+    - Matched tweet count
+    
+    If you see a red dot or "Paused", toggle the switch to resume.
+    
+  </Step>
+  
+  <Step title="Verify Invite Code">
+    
+    Open the popup and check if you're connected. If not:
+    1. Click **Disconnect** (if shown)
+    2. Re-enter the invite code: `GRAVEYARD`
+    3. Click **Activate**
+    
+  </Step>
+  
+  <Step title="Refresh the Page">
+    
+    The extension activates on page load. Refresh x.com:
+    
+    ```text
+    Ctrl+R (Windows/Linux) or Cmd+R (Mac)
+    ```
+    
+  </Step>
+  
+  <Step title="Check Tweet Content">
+    
+    Not all tweets match markets. The matching algorithm looks for:
+    - Tweets about real-world events (elections, sports, crypto, etc.)
+    - At least 30 characters after URL stripping
+    - Strong semantic similarity to active prediction markets (threshold: 0.83)
+    
+    Try scrolling past tweets about:
+    - U.S. elections
+    - Crypto price predictions (BTC, ETH, etc.)
+    - Sports outcomes
+    - Current events with Polymarket markets
+    
+  </Step>
+</Steps>
+
+### Extension Not Loading
+
+<Steps>
+  <Step title="Verify Manifest Version">
+    
+    Make sure you're loading the correct folder. Check that `manifest.json` exists:
+    
+    ```bash
+    ls extension/manifest.json
+    ```
+    
+    The manifest should show:
+    ```json
+    {
+      "manifest_version": 3,
+      "name": "Priced by Seerum",
+      "version": "0.2.0"
+    }
+    ```
+    
+  </Step>
+  
+  <Step title="Check for Errors">
+    
+    Open `chrome://extensions/` and look for errors under the Priced extension.
+    
+    Common issues:
+    - Missing files in `dist/` folder (run `npm run build`)
+    - Invalid manifest.json syntax
+    - Missing icons or CSS files
+    
+  </Step>
+  
+  <Step title="Reload the Extension">
+    
+    On the extensions page, click the **reload** icon (circular arrow) on the Priced card.
+    
+  </Step>
+</Steps>
+
+### Invite Code Invalid
+
+If you see "Invalid or exhausted access code":
+
+1. **Check spelling** — The code is case-sensitive: `GRAVEYARD` (all caps)
+2. **Try again** — Network errors can cause validation to fail
+3. **Request a new code** — Join [Telegram](https://t.me/+7EFz5w6MPfZiZmE1) for support
+
+### Markets Not Updating
+
+If prices seem stale:
+
+1. **Collapse and re-expand the card** — Live prices fetch when you expand a card
+2. **Wait 10 seconds** — Price updates are debounced to avoid excessive API calls
+3. **Refresh the page** — This clears the cache and re-fetches market data
+
+### Browser Compatibility
+
+<Warning>
+Priced only works on Chromium-based browsers:
+- ✅ Google Chrome
+- ✅ Brave
+- ✅ Microsoft Edge
+- ❌ Firefox (manifest v3 support is limited)
+- ❌ Safari (not compatible)
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Learn how to use Priced effectively
+  </Card>
+  <Card title="Architecture" icon="code" href="/architecture">
+    Understand how the matching algorithm works
+  </Card>
+  <Card title="Join Community" icon="users" href="https://t.me/+7EFz5w6MPfZiZmE1">
+    Get help and updates in Telegram
+  </Card>
+  <Card title="Follow on X" icon="hashtag" href="https://x.com/seerumAI">
+    Stay updated with the latest news
+  </Card>
+</CardGroup>

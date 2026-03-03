@@ -1,0 +1,451 @@
+---
+title: Using the Portfolio Dashboard
+description: Complete guide to the Priced portfolio dashboard at priced.seerum.ai
+---
+
+The Priced portfolio dashboard provides a comprehensive view of all your prediction market positions, profit/loss tracking, and portfolio analytics. This guide walks you through every feature of the dashboard.
+
+## Accessing the Dashboard
+
+The portfolio dashboard is a wallet-gated web application separate from the Chrome extension.
+
+<Steps>
+  <Step title="Navigate to the dashboard">
+    Visit [priced.seerum.ai/portfolio](https://priced.seerum.ai/portfolio) in any web browser.
+  </Step>
+
+  <Step title="Connect your Solana wallet">
+    Click the "Connect Wallet" button in the top right corner.
+    
+    Supported wallets:
+    - Phantom
+    - Backpack
+    - Solflare
+    - Any wallet compatible with Solana's wallet-adapter
+  </Step>
+
+  <Step title="Approve the connection">
+    Your wallet will prompt you to approve the connection. Click "Approve" or "Connect".
+    
+    <Note>
+      The dashboard only requests read access to your wallet. It cannot initiate transactions without your explicit approval.
+    </Note>
+  </Step>
+
+  <Step title="Dashboard loads">
+    Once connected, the dashboard fetches your positions from Jupiter's prediction markets API and displays your portfolio.
+    
+    All data is read directly from the blockchain in real-time. Nothing is stored on Priced servers.
+  </Step>
+</Steps>
+
+## Dashboard Overview
+
+The dashboard is organized into several key sections:
+
+### Portfolio Summary
+The top section shows your overall portfolio metrics:
+
+- **Total Portfolio Value** — Combined value of all active positions at current market prices
+- **Unrealized PnL** — Total profit/loss on active positions (not yet realized)
+- **Claimable Winnings** — Total amount ready to claim from settled positions
+- **Win Rate** — Percentage of your resolved positions that were winners
+
+<Note>
+  Portfolio value updates in real-time as market prices change. Refresh the page to see the latest numbers.
+</Note>
+
+### PnL Chart
+Interactive chart showing your profit/loss over time.
+
+**Time ranges**:
+- **24 hours** — Intraday performance
+- **1 week** — Recent weekly trend
+- **1 month** — Monthly performance view
+
+**Features**:
+- Hover to see PnL at specific times
+- Green line shows profits, red shows losses
+- Includes both realized and unrealized PnL
+- Built with Recharts for smooth animations
+
+### Position States
+Your positions are organized by their current state:
+
+<Tabs>
+  <Tab title="Active Positions">
+    Markets that are still open for trading.
+
+    **What you see**:
+    - Market title and outcome
+    - Your side (YES or NO)
+    - Entry price and current price
+    - Unrealized PnL (dollar amount and %)
+    - Position size in USDC
+
+    **Available actions**:
+    - **Close Position** — Sell shares at current market price
+    - **View on Jupiter** — Open the market on Jupiter's interface
+
+    **Color indicators**:
+    - Green badge: "Active"
+    - Green PnL: Position is profitable
+    - Red PnL: Position is underwater
+  </Tab>
+
+  <Tab title="Settled Positions">
+    Markets that have resolved but you haven't claimed yet.
+
+    **What you see**:
+    - Final outcome
+    - Whether you won or lost
+    - Final PnL (realized)
+    - Payout amount (if you won)
+
+    **Available actions**:
+    - **Claim Winnings** — Withdraw USDC to your wallet (if you won)
+    - **Close Position** — Clear the position from your list (if you lost)
+
+    **Color indicators**:
+    - Blue badge: "Settled"
+    - Gold badge: "Claimable" (if you won)
+  </Tab>
+
+  <Tab title="Claimed Positions">
+    Positions where you've already withdrawn your winnings.
+
+    **What you see**:
+    - Historical record of the position
+    - Final realized PnL
+    - Claim timestamp
+    - Total payout received
+
+    **Available actions**:
+    - None — position is complete
+
+    **Color indicators**:
+    - Gray badge: "Claimed"
+  </Tab>
+</Tabs>
+
+## Connecting Your Wallet
+
+The dashboard uses Solana's wallet-adapter-react library for secure wallet connections.
+
+### Supported Wallet Providers
+
+The dashboard is compatible with all major Solana wallets:
+
+- **Phantom** — Most popular Solana wallet
+- **Backpack** — Multi-chain wallet with Solana support
+- **Solflare** — Native Solana wallet
+- **Coinbase Wallet** — With Solana support enabled
+- **Any wallet-adapter compatible wallet**
+
+### Connection Flow
+
+<Steps>
+  <Step title="Wallet detection">
+    The dashboard automatically detects installed wallet extensions in your browser.
+  </Step>
+
+  <Step title="Select wallet">
+    If you have multiple wallets, a modal appears letting you choose which one to connect.
+  </Step>
+
+  <Step title="Approve connection">
+    Your selected wallet prompts you to approve the connection request.
+  </Step>
+
+  <Step title="Session persists">
+    Once connected, the dashboard remembers your wallet for future visits (stored in browser localStorage).
+  </Step>
+</Steps>
+
+<Warning>
+  Always verify you're on the correct domain (`priced.seerum.ai`) before connecting your wallet. Never approve connection requests from unknown sites.
+</Warning>
+
+### Disconnecting Your Wallet
+
+To disconnect:
+1. Click your wallet address in the top right corner
+2. Select "Disconnect" from the dropdown menu
+3. Your session ends and the dashboard clears
+
+## Portfolio Summary Metrics
+
+Understanding your portfolio metrics helps you track performance and make better trading decisions.
+
+### Total Portfolio Value
+
+**What it includes**:
+- Current market value of all active positions
+- Does NOT include claimed positions (already in your wallet)
+- Does NOT include claimable winnings (not yet withdrawn)
+
+**How it's calculated**:
+```
+Total Value = Σ (Position Size × Current Market Price)
+```
+
+**Example**:
+- Position A: 10 YES shares at 80¢ = $8.00
+- Position B: 20 NO shares at 40¢ = $8.00
+- Total Portfolio Value = $16.00
+
+### Unrealized PnL
+
+**What it represents**:
+- Total profit/loss on open positions
+- Based on current market prices
+- Changes as prices move
+
+**How it's calculated**:
+```
+Unrealized PnL = Σ (Current Value - Entry Cost)
+```
+
+**Example**:
+- You spent $30 on active positions
+- Current value is $35
+- Unrealized PnL = +$5 (+16.7%)
+
+<Note>
+  Unrealized PnL is "paper profits" — you don't actually have the gains until you close the position or the market resolves in your favor.
+</Note>
+
+### Claimable Winnings
+
+**What it includes**:
+- All settled positions where you won
+- Ready to withdraw to your wallet
+- Does NOT include active positions
+
+**How it's calculated**:
+```
+Claimable Winnings = Σ (Winning Position Payouts)
+```
+
+**Example**:
+- Position A won: $12 claimable
+- Position B won: $8 claimable
+- Total Claimable = $20
+
+### Win Rate
+
+**What it measures**:
+- Percentage of resolved positions that were winners
+- Only counts settled markets
+- Excludes active positions
+
+**How it's calculated**:
+```
+Win Rate = (Number of Wins / Total Resolved Positions) × 100%
+```
+
+**Example**:
+- 7 positions resolved
+- 4 were winners
+- Win Rate = 57.1%
+
+<Note>
+  A high win rate doesn't guarantee profitability. You could have a 50% win rate but be very profitable if your winners are larger than your losers.
+</Note>
+
+## Claiming and Closing Actions
+
+The dashboard provides one-click actions for managing your positions.
+
+### Claiming Winnings
+
+When a market resolves in your favor, you can claim your payout directly from the dashboard.
+
+<Steps>
+  <Step title="Find claimable position">
+    Claimable positions appear in the "Settled" section with a gold "Claimable" badge and payout amount.
+  </Step>
+
+  <Step title="Click 'Claim Winnings'">
+    The button shows the exact payout amount you'll receive (e.g., "Claim $12.50").
+  </Step>
+
+  <Step title="Review transaction">
+    A transaction preview appears showing:
+    - Payout amount
+    - Gas fee estimate
+    - Expected net proceeds
+  </Step>
+
+  <Step title="Sign with wallet">
+    Your wallet prompts you to approve the transaction. Click "Approve" or "Sign".
+  </Step>
+
+  <Step title="Funds received">
+    After blockchain confirmation (usually 1-2 seconds), USDC appears in your wallet and the position moves to "Claimed".
+  </Step>
+</Steps>
+
+<Note>
+  The dashboard uses Jupiter's prediction markets API to create claim transactions. No intermediary — your funds go directly from the market escrow to your wallet.
+</Note>
+
+### Closing Active Positions
+
+You can exit active positions early by selling your shares at current market prices.
+
+<Steps>
+  <Step title="Navigate to active position">
+    Find the position in the "Active" section. Check the current market price and your unrealized PnL.
+  </Step>
+
+  <Step title="Click 'Close Position'">
+    The button shows the current market price and expected proceeds.
+  </Step>
+
+  <Step title="Review exit details">
+    A modal appears showing:
+    - Current market price
+    - Expected proceeds
+    - Realized PnL (what you'll lock in)
+    - Gas fees
+  </Step>
+
+  <Step title="Confirm and sign">
+    If you're satisfied with the exit terms, click "Confirm Close" and approve the wallet transaction.
+  </Step>
+
+  <Step title="Position closes">
+    Jupiter keepers fill your sell order within seconds and USDC returns to your wallet.
+  </Step>
+</Steps>
+
+<Warning>
+  Closing a position is irreversible. Make sure you're comfortable with the current market price before confirming.
+</Warning>
+
+## Trade History View
+
+The dashboard includes a comprehensive trade history timeline showing all your prediction market activity.
+
+### What's Included
+
+- **Orders** — All buy and sell orders with timestamps
+- **Fills** — When your orders were executed and at what price
+- **Payouts** — Claim events when you withdrew winnings
+- **Position updates** — Status changes (opened, closed, settled, claimed)
+
+### History Timeline
+
+Events are displayed in reverse chronological order (most recent first):
+
+**Event types**:
+- 🟢 **Buy** — You opened or added to a position
+- 🔴 **Sell** — You closed or reduced a position
+- 💰 **Claim** — You withdrew winnings
+- ✅ **Settled** — Market resolved
+
+**Information shown**:
+- Event type and timestamp
+- Market title and outcome
+- Side (YES or NO)
+- Amount and price
+- PnL for completed trades
+
+### Filtering and Search
+
+The trade history supports:
+- **Filter by event type** — Show only buys, sells, or claims
+- **Filter by outcome** — Show only wins or losses
+- **Date range** — View activity within specific timeframes
+- **Search** — Find specific markets by name
+
+### Exporting History
+
+To export your trade history:
+1. Click the "Export" button above the history timeline
+2. Choose format: CSV or JSON
+3. Select date range
+4. Download file
+
+<Note>
+  Exported files include all trade details for tax reporting and personal record-keeping.
+</Note>
+
+## Dashboard Best Practices
+
+### Check Daily
+- Review unrealized PnL on active positions
+- Check for settled markets ready to claim
+- Monitor your win rate trend
+
+### Set PnL Alerts
+- Note positions approaching breakeven
+- Track markets moving strongly against you
+- Set calendar reminders for close times
+
+### Regular Claiming
+- Claim winnings periodically
+- Batch multiple claims to save gas fees
+- Keep a reserve of USDC for gas fees
+
+### Track Performance
+- Export history monthly
+- Calculate ROI across time periods
+- Identify which market types you're best at
+
+### Portfolio Allocation
+- Don't over-concentrate in one market
+- Balance high-confidence and speculative trades
+- Keep some dry powder for opportunities
+
+## Tech Stack Details
+
+For developers interested in how the dashboard works:
+
+- **Framework**: Next.js 16 with React 19
+- **Styling**: Tailwind CSS 4
+- **Wallet**: Solana wallet-adapter-react
+- **Data fetching**: SWR for real-time updates
+- **Charts**: Recharts for PnL visualization
+- **Animations**: Framer Motion
+- **API**: Jupiter Prediction Markets API v1
+
+**Data flow**:
+1. User connects wallet
+2. Dashboard fetches positions from Jupiter API
+3. SWR caches and revalidates data
+4. Real-time price updates via polling
+5. Transactions signed with wallet and submitted to Solana
+
+<Note>
+  The dashboard is open-source and available at [github.com/saurrx/priced-landing](https://github.com/saurrx/priced-landing).
+</Note>
+
+## Troubleshooting
+
+### Wallet won't connect
+- **Extension not installed**: Install wallet extension and refresh page
+- **Wrong network**: Make sure your wallet is set to Solana mainnet
+- **Browser issue**: Try a different browser or disable other extensions
+
+### Data not loading
+- **Slow API response**: Wait a few seconds and refresh
+- **Wrong wallet**: Verify you're using the wallet you traded with
+- **Network error**: Check your internet connection
+
+### Transaction failing
+- **Insufficient SOL**: You need SOL for gas fees (keep ~0.01 SOL in your wallet)
+- **Slippage**: Market price moved — try again
+- **Network congestion**: Wait a few minutes and retry
+
+### PnL looks wrong
+- **Currency confusion**: Check if values are in USDC vs. shares
+- **Multiple positions**: Make sure you're looking at the right market
+- **Recent trade**: Wait a few seconds for blockchain confirmation
+
+## Next Steps
+
+- Learn about [managing positions](/guides/managing-positions)
+- Review the [trading workflow](/guides/trading-workflow)
+- Understand the [matching algorithm](/architecture/matching-algorithm)

@@ -1,0 +1,376 @@
+---
+title: 'Trade Action Endpoint'
+description: 'Solana Actions endpoint for creating prediction market trades'
+---
+
+## Endpoints
+
+### GET /api/actions/trade/{marketId}
+
+Returns action metadata for displaying the trading interface.
+
+### POST /api/actions/trade/{marketId}
+
+Creates a Solana transaction for trading the specified market.
+
+## Base URL
+
+```
+https://api.seerum.ai/api/actions/trade/{marketId}
+```
+
+## GET Request
+
+Returns Solana Action metadata that defines the trading interface.
+
+### Path Parameters
+
+<ParamField path="marketId" type="string" required>
+  The unique Jupiter market identifier to trade
+</ParamField>
+
+### Response
+
+<ResponseField name="type" type="string">
+  Always `"action"` for Solana Actions
+</ResponseField>
+
+<ResponseField name="icon" type="string">
+  URL to the market's image asset. Falls back to default icon if not available.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  The event title displayed to users
+</ResponseField>
+
+<ResponseField name="description" type="string">
+  Market description including current YES/NO prices in cents and "Powered by @seerumAI" attribution
+</ResponseField>
+
+<ResponseField name="label" type="string">
+  Primary action label, always `"Trade"`
+</ResponseField>
+
+<ResponseField name="links" type="object">
+  Contains the trading actions available
+  
+  <Expandable title="Links Object">
+    <ResponseField name="actions" type="array">
+      Array of transaction actions (buttons) available to users
+      
+      Each action includes:
+      - `type`: `"transaction"`
+      - `label`: Button text (e.g., "Buy YES 35¢ — 2 USDC")
+      - `href`: Endpoint URL with query parameters
+      - `parameters`: Optional input fields for custom amounts
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example GET Request
+
+```bash
+curl https://api.seerum.ai/api/actions/trade/mkt_btc_150k_yes
+```
+
+### Example GET Response
+
+```json
+{
+  "type": "action",
+  "icon": "https://example.com/bitcoin.png",
+  "title": "Bitcoin Price Milestone",
+  "description": "Bitcoin reaches $150,000 by Dec 31, 2026 — YES 35¢ / NO 66¢. \nPowered by @seerumAI.",
+  "label": "Trade",
+  "links": {
+    "actions": [
+      {
+        "type": "transaction",
+        "label": "Buy YES 35¢ — 2 USDC",
+        "href": "/api/actions/trade/mkt_btc_150k_yes?amount=2000000&side=yes"
+      },
+      {
+        "type": "transaction",
+        "label": "Buy NO 66¢ — 2 USDC",
+        "href": "/api/actions/trade/mkt_btc_150k_yes?amount=2000000&side=no"
+      },
+      {
+        "type": "transaction",
+        "label": "Buy YES",
+        "href": "/api/actions/trade/mkt_btc_150k_yes?amountUsd={amount}&side=yes",
+        "parameters": [
+          {
+            "name": "amount",
+            "label": "Enter amount in USDC",
+            "required": true
+          }
+        ]
+      },
+      {
+        "type": "transaction",
+        "label": "Buy NO",
+        "href": "/api/actions/trade/mkt_btc_150k_yes?amountUsd={amount}&side=no",
+        "parameters": [
+          {
+            "name": "amount",
+            "label": "Enter amount in USDC",
+            "required": true
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## POST Request
+
+Creates a Solana transaction for trading the specified market.
+
+### Path Parameters
+
+<ParamField path="marketId" type="string" required>
+  The unique Jupiter market identifier to trade
+</ParamField>
+
+### Query Parameters
+
+<ParamField query="amount" type="string">
+  Trade amount in micro-USDC (1,000,000 = 1 USDC). Used for fixed-amount trades.
+  
+  Example: `2000000` = 2 USDC
+</ParamField>
+
+<ParamField query="amountUsd" type="string">
+  Trade amount in USDC (decimal format). Used for custom-amount trades. Automatically converted to micro-USDC.
+  
+  Example: `10.50` = 10.5 USDC → 10,500,000 micro-USDC
+</ParamField>
+
+<ParamField query="side" type="string" required>
+  Which side of the market to trade. Must be either `"yes"` or `"no"`.
+  
+  - `"yes"` - Buy YES position (bet the event will occur)
+  - `"no"` - Buy NO position (bet the event will NOT occur)
+</ParamField>
+
+### Request Body
+
+<ParamField body="account" type="string" required>
+  The user's Solana wallet public key (base58 encoded). Automatically provided by Solana Actions clients.
+</ParamField>
+
+### Response
+
+<ResponseField name="transaction" type="string">
+  Base64-encoded serialized Solana transaction ready for signing
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  User-friendly message displayed after transaction submission
+</ResponseField>
+
+### Example POST Request
+
+```bash
+curl -X POST 'https://api.seerum.ai/api/actions/trade/mkt_btc_150k_yes?amount=2000000&side=yes' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+  }'
+```
+
+### Example POST Response
+
+```json
+{
+  "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAHEcx...",
+  "message": "Order placed! Jupiter keepers will fill your position shortly."
+}
+```
+
+## Transaction Flow
+
+1. **Client calls POST**: Sends wallet public key and trade parameters
+2. **API calls Jupiter**: Creates order via Jupiter Prediction Markets API
+3. **Jupiter returns transaction**: Serialized Solana transaction with all instructions
+4. **Client signs transaction**: User approves and signs with their wallet
+5. **Client submits to Solana**: Transaction is broadcast to the network
+6. **Keepers fill order**: Jupiter's keeper network fills the position automatically
+
+## Amount Formats
+
+The endpoint accepts two amount formats:
+
+### 1. Micro-USDC (amount parameter)
+
+Used for fixed-amount buttons:
+
+```
+?amount=2000000&side=yes
+```
+
+- 1 USDC = 1,000,000 micro-USDC
+- 2 USDC = 2,000,000 micro-USDC
+- 0.5 USDC = 500,000 micro-USDC
+
+### 2. USDC (amountUsd parameter)
+
+Used for custom amount inputs:
+
+```
+?amountUsd=10.50&side=yes
+```
+
+- Accepts decimal values
+- Automatically converted to micro-USDC
+- Rounded to nearest micro-USDC unit
+
+## Understanding Market Sides
+
+### YES Position
+
+Buying YES means:
+- You believe the event WILL occur
+- Pay the current YES price per share
+- Each share pays 1 USDC if the event occurs
+- Shares become worthless if the event doesn't occur
+
+**Example**: YES price is 35¢
+- Spend 2 USDC → Get ~5.71 YES shares
+- If event occurs: Receive 5.71 USDC (profit: 3.71 USDC)
+- If event doesn't occur: Lose 2 USDC
+
+### NO Position
+
+Buying NO means:
+- You believe the event will NOT occur  
+- Pay the current NO price per share
+- Each share pays 1 USDC if the event doesn't occur
+- Shares become worthless if the event occurs
+
+**Example**: NO price is 66¢
+- Spend 2 USDC → Get ~3.03 NO shares
+- If event doesn't occur: Receive 3.03 USDC (profit: 1.03 USDC)
+- If event occurs: Lose 2 USDC
+
+## Jupiter Integration
+
+The endpoint integrates with Jupiter Prediction Markets API:
+
+```typescript
+const orderRes = await fetch(`${JUP_API}/orders`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": JUP_API_KEY,
+  },
+  body: JSON.stringify({
+    ownerPubkey: userPublicKey,
+    marketId: marketId,
+    isYes: side === "yes",
+    isBuy: true,
+    depositAmount: amount,
+    depositMint: USDC_MINT, // EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+  }),
+});
+```
+
+## Error Responses
+
+### Market Not Found (GET)
+
+```json
+{
+  "message": "Market not found"
+}
+```
+
+Status: 404
+
+### Invalid Amount (POST)
+
+```json
+{
+  "message": "Invalid amount"
+}
+```
+
+Status: 400
+
+### Jupiter API Error (POST)
+
+```json
+{
+  "message": "Order failed: 500 — Internal server error"
+}
+```
+
+Status: 400
+
+### Internal Error (POST)
+
+```json
+{
+  "message": "Internal server error"
+}
+```
+
+Status: 500
+
+## CORS Configuration
+
+All requests include proper CORS headers:
+
+```
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, OPTIONS
+Access-Control-Allow-Headers: *
+x-blockchain-ids: mainnet
+x-action-version: 2.4
+```
+
+## Testing
+
+You can test the action using:
+
+### 1. Dialect Inspector
+
+Paste the action URL into [https://inspector.dialect.to](https://inspector.dialect.to)
+
+### 2. Twitter/X
+
+Share the URL in a tweet to see it unfold as a Blink
+
+### 3. Direct API Testing
+
+```bash
+# Test GET
+curl https://api.seerum.ai/api/actions/trade/mkt_btc_150k_yes
+
+# Test POST (requires valid Solana public key)
+curl -X POST 'https://api.seerum.ai/api/actions/trade/mkt_btc_150k_yes?amount=2000000&side=yes' \
+  -H "Content-Type: application/json" \
+  -d '{"account": "YOUR_WALLET_PUBKEY"}'
+```
+
+## Best Practices
+
+1. **Always validate amounts**: Check that amounts are positive and reasonable
+2. **Handle errors gracefully**: Show clear error messages to users
+3. **Display prices**: Show current market prices before trading
+4. **Confirm trades**: Let users review trade details before signing
+5. **Track status**: Monitor transaction status after submission
+
+## Security Notes
+
+- The API never accesses user private keys
+- All transactions require explicit user signature
+- Transactions are transparent and verifiable on-chain
+- Jupiter's keeper network ensures fair execution
+
+## Related Endpoints
+
+- [GET /market/{marketId}](/api/market) - Get market details
+- [POST /prices](/api/prices) - Get live market prices
+- [Solana Actions Overview](/api/actions-overview) - Protocol documentation

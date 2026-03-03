@@ -1,0 +1,426 @@
+---
+title: Privacy & Security
+description: How Priced protects your privacy and what data is collected
+---
+
+Priced is designed with privacy and security as top priorities. This page explains what permissions the extension requests, what data is collected, and how your information is protected.
+
+## Security Principles
+
+<CardGroup cols={2}>
+  <Card title="No Private Keys" icon="key">
+    Priced never accesses or stores wallet private keys or seed phrases.
+  </Card>
+  <Card title="Minimal Permissions" icon="shield-check">
+    Only requests `storage` permission - no tabs, scripting, or webRequest access.
+  </Card>
+  <Card title="No Tracking" icon="eye-slash">
+    No analytics, telemetry, or user behavior tracking.
+  </Card>
+  <Card title="Open Source" icon="code">
+    All code is transparent and auditable on GitHub.
+  </Card>
+</CardGroup>
+
+## Extension Permissions
+
+The Priced extension requests only two permissions:
+
+### storage
+
+**What it is:** Chrome's local storage API for saving extension data.  
+**Why we need it:** Store your invite code and preferences locally on your device.  
+**What we store:**
+- Invite code (validated once per 24 hours)
+- Extension settings (pause state)
+- Basic usage stats (match count, avg latency)
+
+**Data never leaves your device.**
+
+### host_permissions: api.seerum.ai
+
+**What it is:** Permission to send HTTP requests to our backend.  
+**Why we need it:** Match tweets to prediction markets and fetch live prices.  
+**What we send:**
+- Tweet text (cleaned, no URLs)
+- Tweet IDs (temporary, not stored)
+- Invite code (for validation)
+
+**We do NOT send:**
+- Your X/Twitter username
+- Private messages or DMs
+- Tweets from protected accounts
+- Your browsing history
+- Wallet addresses or balances
+
+## Content Scripts Scope
+
+The extension only runs on two domains:
+
+```json
+"matches": [
+  "https://x.com/*",
+  "https://twitter.com/*"
+]
+```
+
+It does **NOT** run on:
+- Other websites
+- Banking sites
+- Wallet interfaces
+- Any domain except x.com/twitter.com
+
+<Note>
+  Content scripts cannot access other tabs or your browsing history.
+</Note>
+
+## What Data is Collected
+
+### On Your Device (chrome.storage.local)
+
+Stored locally, never sent to servers:
+
+```typescript
+{
+  accessCode: "GRAVEYARD",
+  accessValidatedAt: 1709481234567,
+  isPaused: false,
+  stats: {
+    totalMatches: 42,
+    avgLatency: 234,
+    lastMatchTimestamp: 1709481234567
+  }
+}
+```
+
+### Sent to Backend (api.seerum.ai)
+
+**POST /match:**
+```json
+{
+  "tweets": [
+    { "id": "temp-123", "text": "Will Bitcoin hit $100k this year?" }
+  ]
+}
+```
+
+- **Tweet IDs** are temporary UUIDs, not real X/Twitter IDs
+- **Tweet text** is cleaned (URLs removed)
+- **Not stored** on the server (processed in memory only)
+
+**POST /validate-access:**
+```json
+{
+  "code": "GRAVEYARD"
+}
+```
+
+- **Invite code** is validated against a database
+- **Usage count** is incremented (to enforce limits)
+- **No personal information** is associated with codes
+
+**POST /prices:**
+```json
+{
+  "marketIds": ["abc123", "def456"]
+}
+```
+
+- **Market IDs** are public Jupiter market identifiers
+- **No user information** is sent
+
+### Server Logs
+
+Our backend logs:
+- Request timestamps
+- Response status codes
+- Latency metrics
+- Error messages (for debugging)
+
+**Logs do NOT contain:**
+- User identities
+- IP addresses (anonymized)
+- Tweet text (discarded after processing)
+- Personal information
+
+<Warning>
+  Logs are retained for 7 days for debugging, then automatically deleted.
+</Warning>
+
+## Trading & Transactions
+
+Priced uses **Solana Blinks** for trading, which means:
+
+1. **You click a trade button** - Opens dial.to Blink interface
+2. **Blink fetches transaction** - From our actions server
+3. **You sign with your wallet** - Private keys never leave your wallet
+4. **Transaction submits to Solana** - Directly from your wallet
+
+**Priced never:**
+- Sees your private keys
+- Signs transactions on your behalf
+- Holds your funds
+- Accesses your wallet without explicit action
+
+## No Clipboard Access
+
+Unlike some extensions, Priced does **NOT** request clipboard permissions.
+
+We cannot:
+- Read your clipboard
+- Detect copied wallet addresses
+- Intercept seed phrases
+- Monitor copied text
+
+## Comparison to Typical Extensions
+
+Here's how Priced compares to common extensions:
+
+| Permission | Typical Extension | Priced |
+|------------|------------------|--------|
+| `tabs` | ✅ Access all open tabs | ❌ No |
+| `webRequest` | ✅ Intercept network traffic | ❌ No |
+| `scripting` | ✅ Inject arbitrary scripts | ❌ No |
+| `clipboardRead` | ✅ Read clipboard | ❌ No |
+| `cookies` | ✅ Access cookies | ❌ No |
+| `downloads` | ✅ Download files | ❌ No |
+| `storage` | ✅ Local storage | ✅ Yes (local only) |
+| `host_permissions` | ✅ All sites | ✅ api.seerum.ai only |
+
+<Note>
+  Priced requests fewer permissions than most productivity extensions like Grammarly or Honey.
+</Note>
+
+## Open Source Transparency
+
+All Priced code is open source and auditable:
+
+- **Extension source:** `extension/src/`
+- **Backend source:** `server/`
+- **Build scripts:** `extension/build.mjs`
+- **Manifest:** `extension/manifest.json`
+
+You can:
+- Review every line of code
+- Build the extension yourself from source
+- Verify no hidden functionality exists
+- Audit API calls in browser DevTools
+
+### Verifying the Build
+
+To ensure the published extension matches the source:
+
+1. Clone the repo:
+   ```bash
+   git clone https://github.com/yourusername/priced.git
+   ```
+
+2. Build from source:
+   ```bash
+   cd extension
+   npm install
+   npm run build
+   ```
+
+3. Compare checksums:
+   ```bash
+   sha256sum dist/content.js
+   # Should match published version
+   ```
+
+## Security Best Practices
+
+When using Priced:
+
+<Steps>
+  <Step title="Download from official sources only">
+    Install from:
+    - [Chrome Web Store](https://chromewebstore.google.com/detail/priced-by-seerum/gdlbhdololkgfmgbicopfkhcmilpcfkp)
+    - [GitHub Releases](https://github.com/yourusername/priced/releases)
+    
+    **Never** install from:
+    - Random websites
+    - Email attachments
+    - Third-party stores
+  </Step>
+
+  <Step title="Review permissions before installing">
+    When installing, Chrome shows exactly what permissions are requested. Priced should only request:
+    - Storage
+    - api.seerum.ai host access
+    
+    If you see any other permissions, **do not install**.
+  </Step>
+
+  <Step title="Keep your wallet extension separate">
+    Use a dedicated wallet extension (Phantom, Backpack) for signing.
+    
+    Priced never accesses your wallet directly - it only opens Blink URLs that your wallet extension handles.
+  </Step>
+
+  <Step title="Use a dedicated trading wallet">
+    For added security, use a separate Solana wallet for prediction markets with limited funds.
+    
+    Never use your main wallet with large holdings for trading through Priced.
+  </Step>
+
+  <Step title="Monitor transactions before signing">
+    Always review transaction details in your wallet before signing:
+    - Recipient address (Jupiter program)
+    - Amount (USD value)
+    - Market details
+    
+    If anything looks suspicious, **reject the transaction**.
+  </Step>
+</Steps>
+
+## Reporting Security Issues
+
+If you discover a security vulnerability:
+
+**DO NOT** open a public GitHub issue.
+
+**DO** email security@seerum.ai with:
+- Description of the vulnerability
+- Steps to reproduce
+- Potential impact
+- Suggested fix (if applicable)
+
+We will:
+1. Acknowledge receipt within 24 hours
+2. Investigate and validate the report
+3. Develop and test a fix
+4. Release a patched version
+5. Credit you in the security advisory (if desired)
+
+<Warning>
+  Responsible disclosure helps protect all users. Please do not exploit vulnerabilities or share them publicly before a fix is released.
+</Warning>
+
+## Third-Party Services
+
+Priced interacts with these external services:
+
+### Jupiter Prediction API
+
+**Purpose:** Fetch market data and execute trades  
+**Data sent:** Market IDs, trade amounts (no user identity)  
+**Privacy policy:** [Jupiter Documentation](https://jup.ag/)
+
+### Solana Blockchain
+
+**Purpose:** Execute on-chain trades  
+**Data sent:** Transaction signatures (public blockchain data)  
+**Privacy:** All Solana transactions are public and permanent
+
+### Dial.to (Blinks)
+
+**Purpose:** Render Solana Blinks interface  
+**Data sent:** Action URLs (market IDs, trade amounts)  
+**Privacy policy:** [Dialect Documentation](https://docs.dialect.to/)
+
+<Note>
+  Priced does not share user data with any third-party analytics or advertising services.
+</Note>
+
+## Data Retention
+
+| Data Type | Retention Period |
+|-----------|------------------|
+| Server logs | 7 days |
+| Access code usage | Permanent (anonymized counts) |
+| Tweet text | 0 days (not stored) |
+| Local storage (your device) | Until you uninstall extension |
+
+## Your Rights
+
+You have the right to:
+
+- **Access:** Review what data is stored (check chrome.storage in DevTools)
+- **Delete:** Uninstall the extension to remove all local data
+- **Opt-out:** Pause matching at any time via the popup
+- **Portability:** Export your stats (coming soon)
+
+## Compliance
+
+### GDPR (EU)
+
+Priced complies with GDPR by:
+- Collecting minimal data
+- Processing data locally when possible
+- Not sharing data with third parties
+- Allowing users to delete data (uninstall)
+
+### CCPA (California)
+
+Priced does not:
+- Sell personal information
+- Share personal information for advertising
+- Collect personal information beyond what's necessary
+
+## Privacy Policy Updates
+
+If our privacy practices change:
+
+1. We will update this page
+2. Notify users via extension popup (for material changes)
+3. Provide 30 days notice before changes take effect
+
+Last updated: March 3, 2025
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="Can Priced see my private tweets?">
+    No. Content scripts only access the public HTML rendered on x.com. If you're viewing a protected account's tweets, Priced sees the text but does not know the account is protected.
+    
+    Priced does not access Twitter's API or your account credentials.
+  </Accordion>
+
+  <Accordion title="Does Priced track which tweets I click on?">
+    No. We only send tweet text to the backend for matching. We don't track clicks, engagement, or browsing behavior.
+  </Accordion>
+
+  <Accordion title="Can Priced access my wallet balance?">
+    No. Priced never interacts with your wallet extension. It only generates Blink URLs that your wallet extension handles.
+  </Accordion>
+
+  <Accordion title="Is my invite code linked to my identity?">
+    No. Invite codes are anonymous strings with no personal information attached. We track usage counts but not who is using each code.
+  </Accordion>
+
+  <Accordion title="What happens to my data if Priced shuts down?">
+    All data stored on your device (chrome.storage) remains on your device. If our backend goes offline, the extension will stop matching tweets but won't lose your settings.
+    
+    You can uninstall the extension at any time to delete all local data.
+  </Accordion>
+
+  <Accordion title="Does Priced work with VPNs or Tor?">
+    Yes. Priced does not restrict VPN or Tor usage. The backend does not log IP addresses beyond standard nginx access logs (anonymized after 7 days).
+  </Accordion>
+</AccordionGroup>
+
+## Contact
+
+For privacy questions or data requests:
+
+- **Email:** privacy@seerum.ai
+- **Telegram:** [Priced Community](https://t.me/+7EFz5w6MPfZiZmE1)
+- **X/Twitter:** [@seerumAI](https://x.com/seerumAI)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Contributing" icon="code-pull-request" href="/development/contributing">
+    Help improve Priced's security
+  </Card>
+  <Card title="Local Setup" icon="laptop-code" href="/development/local-setup">
+    Run Priced locally to audit the code
+  </Card>
+  <Card title="Extension Architecture" icon="puzzle-piece" href="/development/extension-architecture">
+    Understand how the extension works
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    See what the backend does with your data
+  </Card>
+</CardGroup>

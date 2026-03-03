@@ -1,0 +1,417 @@
+---
+title: Extension Architecture
+description: Deep dive into the Chrome extension structure and codebase organization
+---
+
+The Priced Chrome extension is built with TypeScript and compiled with esbuild. It uses Manifest V3 and runs exclusively on x.com and twitter.com.
+
+## Project Structure
+
+The extension source code is organized in `extension/`:
+
+```
+extension/
+├── manifest.json          # Manifest V3 configuration
+├── popup.html             # Extension popup UI
+├── popup.css              # Popup styles
+├── dist/                  # Compiled JavaScript (output)
+│   ├── content.js         # Content script bundle (~50KB)
+│   └── popup.js           # Popup script bundle (~15KB)
+├── src/                   # TypeScript source
+│   ├── config.ts          # Constants and API URLs
+│   ├── types.ts           # TypeScript interfaces
+│   ├── popup.ts           # Popup logic (access codes)
+│   ├── content/
+│   │   ├── index.ts       # Entry point, activation
+│   │   ├── tweet-observer.ts  # DOM observation
+│   │   └── market-bar.ts  # Market card rendering
+│   └── matching/
+│       ├── api-client.ts  # Backend HTTP client
+│       └── batch-queue.ts # Tweet batching logic
+├── styles/
+│   └── market-bar.css     # Injected market card styles
+└── icons/                 # Extension icons (16, 48, 128px)
+```
+
+## Manifest V3 Configuration
+
+The `manifest.json` defines the extension's permissions and behavior:
+
+```json manifest.json
+{
+  "manifest_version": 3,
+  "name": "Priced by Seerum",
+  "version": "0.2.0",
+  "description": "Trade prediction markets directly from Twitter with SeerumAI",
+  
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["dist/content.js"],
+      "css": ["styles/market-bar.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.seerum.ai/*"]
+}
+```
+
+### Key Features
+
+**Manifest V3** - Latest extension standard with improved security  
+**Minimal permissions** - Only `storage` and API access  
+**No background service worker** - All logic runs in content scripts  
+**Scoped execution** - Only runs on x.com and twitter.com
+
+<Note>
+  The extension uses `document_idle` injection to ensure the Twitter DOM is fully loaded before activating.
+</Note>
+
+## Content Script vs Popup
+
+Priced has two separate JavaScript bundles:
+
+### Content Script (`dist/content.js`)
+
+**Where it runs:** Injected into x.com and twitter.com pages  
+**Entry point:** `src/content/index.ts`  
+**Responsibilities:**
+- Detect tweets with `MutationObserver`
+- Extract and clean tweet text
+- Batch tweets and send to backend
+- Render market cards below tweets
+- Handle card expansion and price refresh
+
+**Code flow:**
+```typescript
+index.ts → Check access code in chrome.storage
+        ↓
+tweet-observer.ts → Watch DOM for new tweets
+        ↓
+batch-queue.ts → Accumulate and flush batches
+        ↓
+api-client.ts → POST /match to backend
+        ↓
+market-bar.ts → Inject market cards into DOM
+```
+
+### Popup Script (`dist/popup.js`)
+
+**Where it runs:** Extension popup (click icon in toolbar)  
+**Entry point:** `src/popup.ts`  
+**Responsibilities:**
+- Access code validation form
+- Dashboard showing stats (matches, latency)
+- Pause/resume toggle
+- Display last matched tweet
+
+**State management:**
+- All state stored in `chrome.storage.local`
+- Content script and popup sync via storage events
+
+## Build System (esbuild)
+
+The extension uses esbuild for fast TypeScript compilation:
+
+```javascript build.mjs
+import { build, context } from "esbuild";
+
+const shared = {
+  bundle: true,
+  target: "chrome120",
+  format: "iife",
+  minify: !isWatch,
+  sourcemap: isWatch,
+};
+
+const contentConfig = {
+  ...shared,
+  entryPoints: ["src/content/index.ts"],
+  outfile: "dist/content.js",
+};
+
+const popupConfig = {
+  ...shared,
+  entryPoints: ["src/popup.ts"],
+  outfile: "dist/popup.js",
+};
+```
+
+### Build Commands
+
+<CodeGroup>
+```bash Production Build
+npm run build
+# Outputs:
+# - dist/content.js (~50KB minified)
+# - dist/popup.js (~15KB minified)
+```
+
+```bash Watch Mode
+npm run watch
+# Auto-rebuilds on file changes
+# Includes sourcemaps for debugging
+```
+</CodeGroup>
+
+**Build features:**
+- Tree-shaking removes unused code
+- IIFE format (no global pollution)
+- Target Chrome 120+ for modern JS features
+- Source maps in dev mode for debugging
+
+## File Organization
+
+### Config (`src/config.ts`)
+
+Centralized constants:
+
+```typescript
+export const API_BASE_URL = "https://api.seerum.ai";
+export const BATCH_SIZE = 10;
+export const MAX_BATCH_SIZE = 15;
+export const FLUSH_DELAY_MS = 500;
+export const TWEET_MAX_AGE_MS = 5000;
+export const MIN_TWEET_LENGTH = 30;
+```
+
+<Note>
+  All magic numbers are defined in `config.ts` for easy tuning.
+</Note>
+
+### Types (`src/types.ts`)
+
+TypeScript interfaces for API contracts:
+
+```typescript
+export interface Tweet {
+  id: string;
+  text: string;
+}
+
+export interface MarketMatch {
+  marketId: string;
+  eventId: string;
+  title: string;
+  buyYesPriceUsd: number;
+  sellYesPriceUsd: number;
+  // ...
+}
+
+export interface TweetMatch {
+  id: string;
+  eventId: string;
+  confidence: number;
+  markets: MarketMatch[];
+}
+```
+
+### Tweet Observer (`src/content/tweet-observer.ts`)
+
+Uses `MutationObserver` to watch for new tweets:
+
+```typescript
+const observer = new MutationObserver((mutations) => {
+  for (const mutation of mutations) {
+    const tweets = findNewTweets(mutation.addedNodes);
+    for (const tweet of tweets) {
+      const text = extractTweetText(tweet);
+      if (text.length >= MIN_TWEET_LENGTH) {
+        queue.add({ id: generateId(), text });
+      }
+    }
+  }
+});
+
+observer.observe(document.body, {
+  childList: true,
+  subtree: true,
+});
+```
+
+**Selectors used:**
+- `article[data-testid="tweet"]` - Tweet containers
+- `[data-testid="tweetText"]` - Tweet text content
+
+**Text cleaning:**
+1. Strip `https://...` URLs
+2. Remove bare domain patterns (`example.com/path`)
+3. Trim whitespace
+4. Check minimum length (30 chars)
+
+### Batch Queue (`src/matching/batch-queue.ts`)
+
+Smart batching with visibility prioritization:
+
+```typescript
+class BatchQueue {
+  private queue: Tweet[] = [];
+  private observer: IntersectionObserver;
+
+  add(tweet: Tweet) {
+    this.queue.push(tweet);
+    if (this.queue.length >= BATCH_SIZE) {
+      this.flush();
+    }
+  }
+
+  flush() {
+    // Filter: keep visible or recently added tweets
+    const filtered = this.queue.filter(
+      (t) => t.isVisible || t.age < TWEET_MAX_AGE_MS
+    );
+    const batch = filtered.slice(0, MAX_BATCH_SIZE);
+    apiClient.match(batch);
+    this.queue = [];
+  }
+}
+```
+
+**Flush triggers:**
+1. Queue reaches 10 tweets
+2. User scrolls (debounced 500ms)
+
+**Visibility tracking:**
+- `IntersectionObserver` watches tweet elements
+- Threshold: 30% visible = "in viewport"
+- Off-screen tweets older than 5s are dropped
+
+### Market Bar (`src/content/market-bar.ts`)
+
+Renders interactive market cards:
+
+```typescript
+function renderMarketBar(tweet: Element, match: TweetMatch) {
+  const bar = document.createElement("div");
+  bar.className = "priced-market-bar";
+  
+  // Binary market: single YES/NO
+  if (match.markets.length === 1) {
+    bar.innerHTML = `
+      <div class="market-title">${match.markets[0].title}</div>
+      <div class="market-buttons">
+        <button data-side="yes">YES ${formatPrice(market.buyYesPriceUsd)}</button>
+        <button data-side="no">NO ${formatPrice(market.buyNoPriceUsd)}</button>
+      </div>
+    `;
+  }
+  
+  // Multi-outcome market
+  else {
+    bar.innerHTML = renderMultiOutcome(match);
+  }
+  
+  tweet.parentElement.insertBefore(bar, tweet.nextSibling);
+}
+```
+
+**Price formatting:**
+```typescript
+// Backend returns micro-USD (1,000,000 = $1.00)
+function formatPrice(microUsd: number): string {
+  const cents = Math.round(microUsd / 10000);
+  return `${cents}%`; // 650,000 → 65%
+}
+```
+
+**Trade URLs:**
+```typescript
+const actionUrl = `https://api.seerum.ai/api/actions/trade/${marketId}?amount=2000000&side=yes`;
+const blinkUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(actionUrl)}`;
+```
+
+## Chrome Storage Schema
+
+The extension stores data in `chrome.storage.local`:
+
+```typescript
+interface StorageSchema {
+  accessCode: string | null;       // Validated invite code
+  accessValidatedAt: number | null; // Timestamp (24h TTL)
+  isPaused: boolean;               // Pause matching
+  stats: {
+    totalMatches: number;
+    avgLatency: number;
+    lastMatchTimestamp: number;
+    lastMatchedTweet: string;
+  };
+}
+```
+
+**Access flow:**
+1. User enters code in popup
+2. Popup calls `POST /validate-access`
+3. If valid, save `{ accessCode, accessValidatedAt: Date.now() }`
+4. Content script checks on load:
+   ```typescript
+   const { accessCode, accessValidatedAt } = await chrome.storage.local.get();
+   const isValid = accessCode && (Date.now() - accessValidatedAt) < 24 * 60 * 60 * 1000;
+   ```
+
+## Debugging Tips
+
+### Inspect Content Script
+
+1. Open x.com
+2. Press F12 → Console
+3. Check for `[PRICED]` logs
+4. View injected elements: Elements tab → `div.priced-market-bar`
+
+### Monitor API Calls
+
+1. F12 → Network tab
+2. Filter: `api.seerum.ai`
+3. Look for `POST /match` and `POST /prices` requests
+
+### Debug Popup
+
+1. Right-click extension icon
+2. Select "Inspect popup"
+3. Separate DevTools window opens
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="MutationObserver not firing">
+    Check if observer is attached:
+    ```javascript
+    // In console
+    console.log(window.__pricedObserver);
+    ```
+    
+    If undefined, content script failed to initialize. Check access code validation.
+  </Accordion>
+
+  <Accordion title="Market cards not rendering">
+    Check match responses in Network tab. If matches are returned but cards don't appear:
+    ```javascript
+    // In console
+    document.querySelectorAll('.priced-market-bar')
+    ```
+    
+    If empty, check `market-bar.ts` for errors.
+  </Accordion>
+
+  <Accordion title="Batch queue not flushing">
+    Check scroll listener:
+    ```javascript
+    // In console
+    window.addEventListener('scroll', () => console.log('scroll'));
+    ```
+    
+    Twitter's virtual scroll may interfere. Try scrolling slower.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Building Extension" icon="hammer" href="/development/building-extension">
+    Learn build and testing workflows
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    Understand the matching API
+  </Card>
+</CardGroup>

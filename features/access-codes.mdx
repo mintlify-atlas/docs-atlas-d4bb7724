@@ -1,0 +1,316 @@
+---
+title: 'Access Codes'
+description: 'How the invite-only access system works'
+icon: 'key'
+---
+
+Priced is currently invite-only. You need a valid access code to activate the Chrome extension and start seeing prediction markets on your Twitter/X feed.
+
+## How Access Codes Work
+
+Access codes are alphanumeric strings that grant permission to use the Priced extension. When you install the extension, it remains dormant until you enter a valid code.
+
+### Access Flow
+
+```mermaid
+flowchart TD
+    A[Extension installed] --> B[Check chrome.storage for saved code]
+    B --> C{Valid code + < 24 hours old?}
+    C -- Yes --> D[Extension activates:<br/>Tweet detection starts]
+    C -- No --> E[Extension dormant:<br/>No markets shown]
+    
+    F[User opens popup] --> G{Has valid code?}
+    G -- Yes --> H[Show dashboard:<br/>stats, pause toggle, matches]
+    G -- No --> I[Show access form]
+    I --> J[User enters code]
+    J --> K[POST /validate-access]
+    K --> L{Valid?}
+    L -- Yes --> M[Save to storage<br/>with 24hr TTL]
+    M --> D
+    L -- No --> N[Show error:<br/>invalid or exhausted]
+```
+
+<Steps>
+  <Step title="Install Extension">
+    After installing from the Chrome Web Store, the extension is dormant and won't show any markets.
+  </Step>
+  
+  <Step title="Open Popup">
+    Click the Priced icon in your browser toolbar. You'll see an access code entry form.
+  </Step>
+  
+  <Step title="Enter Code">
+    Paste your invite code and click "Activate". The extension validates it with the backend.
+  </Step>
+  
+  <Step title="Extension Activates">
+    If valid, the code is saved to `chrome.storage.local` and the extension starts detecting tweets.
+  </Step>
+</Steps>
+
+## Getting an Access Code
+
+There are several ways to get a Priced access code:
+
+### 1. Request from Team
+
+Reach out to [@seerumAI on X/Twitter](https://x.com/seerumai) and ask for an invite code. The team typically responds within 24 hours.
+
+### 2. Existing User Referral
+
+Users with active access may have referral codes to share. Ask in the Priced community or from friends already using the extension.
+
+### 3. Community Giveaways
+
+Watch [@seerumAI](https://x.com/seerumai) for periodic code giveaways and contests.
+
+### 4. Early Access Programs
+
+Sign up for early access programs or beta testing opportunities announced on social media.
+
+<Info>
+Priced will eventually transition to open access. The invite system helps manage growth during the beta period.
+</Info>
+
+## Code Validation and TTL
+
+Access codes are validated against a SQLite database on the backend:
+
+```python
+# From main.py:223-229
+@app.post("/validate-access")
+async def validate_access(req: ValidateAccessRequest):
+    code = req.code.strip()
+    if not code:
+        return {"valid": False, "reason": "not_found"}
+    valid, reason = access_db.validate_code(code)
+    return {"valid": valid, "reason": reason}
+```
+
+### Validation Process
+
+<Steps>
+  <Step title="Check if code exists">
+    The backend looks up the code in the `access_codes.db` SQLite database.
+  </Step>
+  
+  <Step title="Check if code is active">
+    Codes can be marked as inactive by admins. Inactive codes are rejected.
+  </Step>
+  
+  <Step title="Check usage limit">
+    Each code has a `max_uses` limit. If usage count >= max_uses (and max_uses > 0), the code is exhausted.
+  </Step>
+  
+  <Step title="Increment usage counter">
+    If valid, the `used_count` is atomically incremented. This prevents race conditions if multiple users try the same code simultaneously.
+  </Step>
+  
+  <Step title="Return validation result">
+    The API returns `{"valid": true}` or `{"valid": false, "reason": "..."}` with an error reason.
+  </Step>
+</Steps>
+
+### Validation Reasons
+
+| Reason | Meaning |
+|--------|----------|
+| `not_found` | Code doesn't exist in the database |
+| `inactive` | Code has been deactivated by an admin |
+| `exhausted` | Code has reached its usage limit |
+| `ok` | Code is valid (returned when `valid: true`) |
+
+### 24-Hour Time-to-Live (TTL)
+
+Once validated, the code is saved locally with a timestamp:
+
+```typescript
+// From extension popup logic
+chrome.storage.local.set({
+  accessCode: code,
+  validatedAt: Date.now(),
+});
+```
+
+The extension checks this every time it loads:
+
+```typescript
+// Pseudo-code from extension activation check
+const validatedAt = storedData.validatedAt || 0;
+const ageMs = Date.now() - validatedAt;
+const isStale = ageMs > 24 * 60 * 60 * 1000; // 24 hours in ms
+
+if (isStale) {
+  // Re-validate code without incrementing usage counter
+  const result = await validateAccess(storedCode);
+  if (!result.valid) {
+    // Code is now invalid, deactivate extension
+    deactivate();
+  }
+}
+```
+
+<Note>
+The 24-hour TTL means the extension re-validates your code daily. This check does NOT increment the usage counter again - it just confirms the code is still active.
+</Note>
+
+## Usage Limits
+
+Access codes can have usage limits to control distribution:
+
+### Unlimited Codes
+
+Codes with `max_uses: 0` can be used by unlimited people. These are rare and typically reserved for:
+
+- Team members
+- Long-term partners
+- Special promotions
+
+### Limited Codes
+
+Most codes have a `max_uses` value like 5, 10, or 25:
+
+```python
+# From access_db.py validation logic
+if max_uses > 0 and used_count >= max_uses:
+    return (False, "exhausted")
+```
+
+**Example**: A code with `max_uses: 10` can activate the extension for 10 different users. The 11th person to try it will get an "exhausted" error.
+
+<Warning>
+If you share a limited code publicly (like on social media), it will be exhausted quickly. Share limited codes privately with trusted people.
+</Warning>
+
+## Admin Management
+
+Access codes are managed through an admin dashboard at `/admin`:
+
+### Admin Dashboard Features
+
+| Action | Description |
+|--------|-------------|
+| **Create Code** | Generate a new access code with a specific `max_uses` limit |
+| **View Codes** | List all codes with usage stats and status |
+| **Update Code** | Change `max_uses` or toggle `active` status |
+| **Reset Usage** | Set `used_count` back to 0 for a code |
+| **Delete Code** | Permanently remove a code from the database |
+
+### Creating a New Code
+
+```typescript
+// API call from admin dashboard
+POST /admin/api/codes
+Authorization: Bearer <admin-token>
+
+{
+  "code": "PRICED-2026-BETA",
+  "max_uses": 25
+}
+```
+
+The backend stores this in SQLite:
+
+```python
+# From access_db.py:17-24
+def create_code(code: str, max_uses: int = 0) -> bool:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            "INSERT INTO access_codes (code, max_uses, used_count, active) VALUES (?, ?, 0, 1)",
+            (code, max_uses),
+        )
+        conn.commit()
+        conn.close()
+        return True
+    except sqlite3.IntegrityError:
+        return False  # Code already exists
+```
+
+### Admin Authentication
+
+The admin dashboard requires a password set via environment variable:
+
+```python
+# From main.py:31, 252-257
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+
+@app.post("/admin/login")
+async def admin_login(req: AdminLoginRequest):
+    if req.password == ADMIN_PASSWORD:
+        token = secrets.token_hex(32)
+        _admin_tokens.add(token)
+        return {"token": token}
+    return JSONResponse({"error": "invalid"}, status_code=401)
+```
+
+<Warning>
+In production, set a strong `ADMIN_PASSWORD` environment variable. The default "admin" password is only for development.
+</Warning>
+
+## Code Format Conventions
+
+While codes can be any string, the team follows these conventions:
+
+- **Team codes**: `PRICED-TEAM-{name}` (unlimited)
+- **Beta codes**: `PRICED-BETA-{batch}` (limited)
+- **Giveaway codes**: `PRICED-{month}-GIVEAWAY` (limited)
+- **Referral codes**: `PRICED-REF-{username}` (limited)
+
+**Example codes**:
+- `PRICED-TEAM-ALICE` (unlimited, for team member Alice)
+- `PRICED-BETA-01` (max 50 uses, first beta batch)
+- `PRICED-JAN-GIVEAWAY` (max 100 uses, January community giveaway)
+- `PRICED-REF-BOBSMITH` (max 5 uses, Bob's referral code)
+
+<Accordion title="View full access code database schema">
+```sql
+CREATE TABLE IF NOT EXISTS access_codes (
+    code TEXT PRIMARY KEY,
+    max_uses INTEGER DEFAULT 0,     -- 0 means unlimited
+    used_count INTEGER DEFAULT 0,   -- Times the code has been used
+    active INTEGER DEFAULT 1,       -- 1 = active, 0 = inactive
+    created_at INTEGER DEFAULT (strftime('%s', 'now'))
+);
+```
+
+**Column descriptions**:
+- `code` - Unique alphanumeric string (case-insensitive)
+- `max_uses` - Maximum times code can be used (0 = unlimited)
+- `used_count` - Current usage count (incremented on each validation)
+- `active` - Whether code is currently valid (admin can deactivate)
+- `created_at` - Unix timestamp when code was created
+</Accordion>
+
+## Troubleshooting
+
+### "Invalid access code" Error
+
+**Possible causes**:
+- Typo in the code (codes are case-sensitive)
+- Code doesn't exist in the database
+- You're trying to validate on the wrong backend URL
+
+**Solution**: Double-check the code for typos and try again.
+
+### "Code has been exhausted" Error
+
+**Cause**: The code has reached its usage limit.
+
+**Solution**: Request a new code from the team or the person who shared it with you.
+
+### "Code is inactive" Error
+
+**Cause**: An admin has deactivated the code.
+
+**Solution**: The code may have been revoked for a reason. Request a new code.
+
+### Extension Stops Working After 24 Hours
+
+**Cause**: Your code was deactivated or exhausted since you first validated it.
+
+**Solution**: Check the popup for error messages. You may need a new code.
+
+<Note>
+If you encounter issues not listed here, reach out to [@seerumAI on X/Twitter](https://x.com/seerumai) for support.
+</Note>

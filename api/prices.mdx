@@ -1,0 +1,148 @@
+---
+title: 'POST /prices'
+description: 'Fetch live market prices from Jupiter for specific market IDs'
+---
+
+## Endpoint
+
+```
+POST https://api.seerum.ai/prices
+```
+
+This endpoint fetches real-time pricing data from Jupiter Prediction Markets API for up to 6 market IDs. It's optimized for quick price checks without full market details.
+
+## Request Body
+
+<ParamField body="marketIds" type="array" required>
+  Array of Jupiter market IDs to fetch prices for. Maximum of 6 market IDs per request. Additional IDs beyond the first 6 will be ignored.
+  
+  Example:
+  ```json
+  ["mkt_btc_150k_yes", "mkt_eth_10k_yes", "mkt_sol_500_yes"]
+  ```
+</ParamField>
+
+## Response
+
+<ResponseField name="prices" type="object">
+  Object mapping market IDs to their current pricing information. Markets that fail to fetch or don't exist will be omitted from the response.
+  
+  <Expandable title="Market Price Object">
+    <ResponseField name="buyYesPriceUsd" type="integer">
+      Current YES position buy price in micro-USD (1,000,000 = $1.00). Null if unavailable.
+    </ResponseField>
+    
+    <ResponseField name="buyNoPriceUsd" type="integer">
+      Current NO position buy price in micro-USD. Null if unavailable.
+    </ResponseField>
+    
+    <ResponseField name="volume" type="integer">
+      Total trading volume in micro-USD. Null if unavailable.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Example Request
+
+```bash
+curl -X POST https://api.seerum.ai/prices \
+  -H "Content-Type: application/json" \
+  -d '{
+    "marketIds": [
+      "mkt_btc_150k_yes",
+      "mkt_eth_10k_yes",
+      "mkt_sol_500_yes"
+    ]
+  }'
+```
+
+## Example Response
+
+```json
+{
+  "prices": {
+    "mkt_btc_150k_yes": {
+      "buyYesPriceUsd": 350000,
+      "buyNoPriceUsd": 660000,
+      "volume": 125000000000
+    },
+    "mkt_eth_10k_yes": {
+      "buyYesPriceUsd": 720000,
+      "buyNoPriceUsd": 290000,
+      "volume": 45000000000
+    },
+    "mkt_sol_500_yes": {
+      "buyYesPriceUsd": 120000,
+      "buyNoPriceUsd": 880000,
+      "volume": 12000000000
+    }
+  }
+}
+```
+
+## Price Format
+
+All prices are in **micro-USD** (1,000,000 = $1.00):
+
+- `350000` = $0.35 or 35 cents
+- `520000` = $0.52 or 52 cents
+- `1000000` = $1.00
+
+To convert to cents: `(priceUsd / 10000).toFixed(0)`
+
+To convert to dollars: `(priceUsd / 1000000).toFixed(2)`
+
+## Understanding YES/NO Prices
+
+Prediction markets use binary outcomes:
+
+- **YES price**: Cost to buy shares that pay $1.00 if the event occurs
+- **NO price**: Cost to buy shares that pay $1.00 if the event does NOT occur
+- YES price + NO price ≈ $1.00 (may vary slightly due to fees)
+
+### Example
+
+If "Bitcoin reaches $150k" has:
+- YES price: $0.35 (35% implied probability)
+- NO price: $0.66 (65% implied probability)
+
+Buying YES shares at $0.35 means you pay 35 cents per share. If Bitcoin hits $150k, each share pays $1.00 (profit: $0.65 per share).
+
+## Behavior Notes
+
+- **Maximum Requests**: Limited to 6 market IDs per request for performance
+- **Timeout**: Individual market requests timeout after 5 seconds
+- **Failed Fetches**: Markets that fail to fetch are silently omitted from the response
+- **Concurrent Requests**: All market prices are fetched concurrently for speed
+- **Source**: Data comes directly from Jupiter Prediction Markets API v1
+
+## Use Cases
+
+1. **Live Price Updates**: Poll this endpoint to keep UI prices fresh
+2. **Quick Validation**: Check if market IDs exist before showing to users
+3. **Price Comparison**: Compare prices across multiple markets efficiently
+4. **Volume Tracking**: Monitor trading activity across markets
+
+## Error Responses
+
+If the request is malformed:
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "marketIds"],
+      "msg": "field required",
+      "type": "value_error.missing"
+    }
+  ]
+}
+```
+
+If all markets fail to fetch, you'll receive an empty prices object:
+
+```json
+{
+  "prices": {}
+}
+```

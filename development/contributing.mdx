@@ -1,0 +1,497 @@
+---
+title: Contributing Guide
+description: How to contribute to Priced - from bug fixes to new features
+---
+
+Priced is open source and welcomes contributions from the community. Whether you're fixing a bug, adding a feature, or improving documentation, this guide will help you get started.
+
+## Ways to Contribute
+
+<CardGroup cols={3}>
+  <Card title="Report Bugs" icon="bug">
+    Found an issue? Open a bug report with reproduction steps.
+  </Card>
+  <Card title="Fix Bugs" icon="wrench">
+    Browse open issues and submit pull requests.
+  </Card>
+  <Card title="Add Features" icon="sparkles">
+    Propose and implement new functionality.
+  </Card>
+  <Card title="Improve Docs" icon="book">
+    Fix typos, clarify instructions, add examples.
+  </Card>
+  <Card title="Optimize Performance" icon="gauge-high">
+    Profile and improve speed or memory usage.
+  </Card>
+  <Card title="Review PRs" icon="code-review">
+    Help review and test pull requests.
+  </Card>
+</CardGroup>
+
+## Getting Started
+
+<Steps>
+  <Step title="Fork the repository">
+    Click "Fork" on GitHub to create your own copy:
+    
+    ```bash
+    git clone https://github.com/YOUR_USERNAME/priced.git
+    cd priced
+    ```
+  </Step>
+
+  <Step title="Set up local environment">
+    Follow the [Local Setup](/development/local-setup) guide to install dependencies and run the extension locally.
+  </Step>
+
+  <Step title="Create a feature branch">
+    ```bash
+    git checkout -b fix/issue-description
+    # or
+    git checkout -b feature/new-feature-name
+    ```
+    
+    Branch naming conventions:
+    - `fix/` - Bug fixes
+    - `feature/` - New features
+    - `docs/` - Documentation changes
+    - `refactor/` - Code refactoring
+    - `perf/` - Performance improvements
+  </Step>
+
+  <Step title="Make your changes">
+    Write code, fix bugs, or update docs. Follow the [Code Style](#code-style) guidelines below.
+  </Step>
+
+  <Step title="Test your changes">
+    Ensure everything works:
+    - Extension: Load unpacked in Chrome, test on x.com
+    - Backend: Run tests and verify API responses
+    - Build: Run `npm run build` to ensure no errors
+  </Step>
+
+  <Step title="Commit your changes">
+    ```bash
+    git add .
+    git commit -m "fix: resolve market card rendering issue on mobile"
+    ```
+    
+    Use [Conventional Commits](#commit-message-format) format.
+  </Step>
+
+  <Step title="Push and create PR">
+    ```bash
+    git push origin fix/issue-description
+    ```
+    
+    Go to GitHub and click "Create Pull Request".
+  </Step>
+</Steps>
+
+## Commit Message Format
+
+We follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<scope>): <description>
+
+[optional body]
+
+[optional footer]
+```
+
+### Types
+
+- **feat:** New feature
+- **fix:** Bug fix
+- **docs:** Documentation changes
+- **style:** Code style (formatting, no logic change)
+- **refactor:** Code refactoring
+- **perf:** Performance improvement
+- **test:** Add or update tests
+- **chore:** Maintenance (deps, config)
+
+### Examples
+
+<CodeGroup>
+```bash Feature
+feat(extension): add pause button to market cards
+
+Allows users to temporarily pause matching without opening popup.
+Adds a pause icon button to each market bar.
+
+Closes #42
+```
+
+```bash Bug Fix
+fix(backend): handle missing pricing data gracefully
+
+Previously crashed when Jupiter API returned null pricing.
+Now skips markets with missing data and logs warning.
+
+Fixes #123
+```
+
+```bash Documentation
+docs(readme): update installation instructions for M1 Macs
+
+Adds note about Rosetta requirement and arm64 compatibility.
+```
+
+```bash Performance
+perf(matcher): reduce embedding batch size to 32
+
+Lowers memory usage from 1.2GB to 800MB with minimal latency impact.
+```
+</CodeGroup>
+
+## Code Style
+
+### TypeScript (Extension)
+
+**Follow existing patterns:**
+- Use TypeScript strict mode
+- Prefer `const` over `let`
+- Use async/await over raw Promises
+- Export interfaces from `types.ts`
+- Keep functions small and focused
+
+**Example:**
+```typescript
+// Good
+export async function fetchMarkets(ids: string[]): Promise<Market[]> {
+  const response = await apiClient.post('/prices', { marketIds: ids });
+  return response.data.markets;
+}
+
+// Avoid
+export function fetchMarkets(ids) {
+  return apiClient.post('/prices', { marketIds: ids })
+    .then(res => res.data.markets);
+}
+```
+
+### Python (Backend)
+
+**Follow PEP 8:**
+- Use type hints
+- Keep functions under 50 lines
+- Add docstrings to public functions
+- Use f-strings for formatting
+
+**Example:**
+```python
+# Good
+def match(self, embedding: np.ndarray, tweet_text: str) -> dict | None:
+    """Match a tweet embedding to prediction market events.
+    
+    Args:
+        embedding: 768-dim normalized vector
+        tweet_text: Original tweet text for reranking
+    
+    Returns:
+        Match dict with eventId, confidence, and markets, or None
+    """
+    scores = self.embeddings @ embedding
+    best_idx = np.argmax(scores)
+    ...
+```
+
+### Linting
+
+Before submitting, run linters:
+
+```bash
+# TypeScript
+cd extension
+npx tsc --noEmit  # Type check only
+
+# Python
+cd server
+pip install black ruff
+black .
+ruff check .
+```
+
+## Testing Requirements
+
+### Manual Testing
+
+For extension changes:
+
+1. Load unpacked extension in Chrome
+2. Navigate to x.com
+3. Test affected functionality:
+   - Tweet detection
+   - Market card rendering
+   - Trade button clicks
+   - Popup UI changes
+4. Test on both desktop and mobile viewport sizes
+5. Check browser console for errors
+
+For backend changes:
+
+1. Start local backend
+2. Test affected endpoints with curl or Postman
+3. Verify response format and status codes
+4. Check logs for errors
+
+### Automated Tests
+
+Currently, Priced has minimal automated tests. Contributions to add tests are highly welcome!
+
+**Future testing setup:**
+- Extension: Playwright or Puppeteer for E2E tests
+- Backend: pytest for unit and integration tests
+
+## Pull Request Guidelines
+
+### Before Submitting
+
+<Checklist>
+  - [ ] Code follows style guidelines
+  - [ ] All files build without errors
+  - [ ] Manual testing completed
+  - [ ] No console errors or warnings
+  - [ ] Commit messages follow Conventional Commits
+  - [ ] PR description explains what and why
+</Checklist>
+
+### PR Description Template
+
+```markdown
+## What
+
+Brief description of the change.
+
+## Why
+
+Explain the problem this solves or feature this adds.
+
+## How
+
+High-level explanation of approach.
+
+## Testing
+
+- [ ] Tested extension on x.com
+- [ ] Verified backend API responses
+- [ ] Checked browser console for errors
+- [ ] Tested on Chrome/Brave/Edge
+
+## Screenshots (if applicable)
+
+[Before]
+[After]
+
+## Related Issues
+
+Closes #123
+Related to #456
+```
+
+### Review Process
+
+1. **Automated checks** - GitHub Actions run linters and build checks
+2. **Maintainer review** - Core maintainers review code and test locally
+3. **Feedback** - Requested changes or approval
+4. **Merge** - Once approved, PR is merged to main
+
+<Note>
+  Small, focused PRs are reviewed faster than large, multi-feature changes.
+</Note>
+
+## Development Areas
+
+Here are areas where contributions are especially welcome:
+
+### Extension Improvements
+
+<AccordionGroup>
+  <Accordion title="Mobile responsive design">
+    Market cards don't render well on mobile Twitter. Improve CSS for small screens.
+    
+    **Files:** `extension/styles/market-bar.css`, `extension/src/content/market-bar.ts`
+  </Accordion>
+
+  <Accordion title="Keyboard shortcuts">
+    Add keyboard navigation for market cards (e.g., `j/k` to navigate, `enter` to expand).
+    
+    **Files:** `extension/src/content/index.ts`
+  </Accordion>
+
+  <Accordion title="Dark mode support">
+    Detect Twitter dark mode and adjust market card styles accordingly.
+    
+    **Files:** `extension/styles/market-bar.css`, `extension/src/content/market-bar.ts`
+  </Accordion>
+
+  <Accordion title="Price change indicators">
+    Show ↑/↓ arrows when prices change after refresh.
+    
+    **Files:** `extension/src/content/market-bar.ts`
+  </Accordion>
+</AccordionGroup>
+
+### Backend Improvements
+
+<AccordionGroup>
+  <Accordion title="Caching layer">
+    Add Redis caching for frequent queries to reduce load.
+    
+    **Files:** `server/main.py`, `server/matcher.py`
+  </Accordion>
+
+  <Accordion title="Rate limiting">
+    Implement per-IP rate limiting to prevent abuse.
+    
+    **Files:** `server/main.py` (add middleware)
+  </Accordion>
+
+  <Accordion title="Metrics endpoint">
+    Add `/metrics` endpoint with Prometheus format for monitoring.
+    
+    **Files:** `server/main.py`
+  </Accordion>
+
+  <Accordion title="Model quantization">
+    Convert ONNX models to INT8 for faster inference.
+    
+    **Files:** `server/embedder.py`, `server/reranker.py`
+  </Accordion>
+</AccordionGroup>
+
+### Data Pipeline
+
+<AccordionGroup>
+  <Accordion title="Support other prediction markets">
+    Add support for Polymarket, Kalshi, or Manifold Markets.
+    
+    **Files:** `scripts/ingest-jupiter.ts` (create new ingest script)
+  </Accordion>
+
+  <Accordion title="Incremental updates">
+    Only fetch new/updated markets instead of full resync.
+    
+    **Files:** `scripts/ingest-jupiter.ts`, `server/matcher.py`
+  </Accordion>
+
+  <Accordion title="Market filtering improvements">
+    Add category filters (only crypto, only politics, etc.).
+    
+    **Files:** `server/matcher.py`, `extension/src/config.ts`
+  </Accordion>
+</AccordionGroup>
+
+### Documentation
+
+<AccordionGroup>
+  <Accordion title="Video tutorials">
+    Create screencasts for:
+    - Installing the extension
+    - Making your first trade
+    - Setting up local development
+  </Accordion>
+
+  <Accordion title="API documentation">
+    Generate OpenAPI/Swagger docs for backend endpoints.
+    
+    **Files:** `server/main.py` (add docstrings and schemas)
+  </Accordion>
+
+  <Accordion title="Troubleshooting guides">
+    Document common issues and solutions.
+    
+    **Files:** Create new docs in `docs/`
+  </Accordion>
+</AccordionGroup>
+
+## Community Guidelines
+
+### Code of Conduct
+
+Priced follows the [Contributor Covenant Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
+
+In short:
+- Be respectful and inclusive
+- Welcome newcomers
+- Focus on constructive feedback
+- Assume good intentions
+
+### Getting Help
+
+If you're stuck or have questions:
+
+1. **Check existing docs** - Most setup issues are covered in the Development section
+2. **Search GitHub issues** - Your question may already be answered
+3. **Ask in Telegram** - Join the [Priced community](https://t.me/+7EFz5w6MPfZiZmE1)
+4. **Open a discussion** - For questions, use GitHub Discussions (not Issues)
+
+### Communication Channels
+
+- **GitHub Issues** - Bug reports and feature requests
+- **GitHub Pull Requests** - Code contributions
+- **GitHub Discussions** - Questions and ideas
+- **Telegram** - Community chat
+- **X/Twitter** - Updates and announcements [@seerumAI](https://x.com/seerumAI)
+
+## Recognition
+
+Contributors are recognized in:
+
+- **GitHub Contributors** - Automatically listed on the repo
+- **Changelog** - Mentioned in release notes
+- **README** - Top contributors highlighted
+
+<Note>
+  Substantial contributions may result in maintainer or collaborator status.
+</Note>
+
+## License
+
+By contributing, you agree that your contributions will be licensed under the same license as the Priced project (check the LICENSE file in the repo).
+
+## Example Contributions
+
+To give you an idea of good first contributions:
+
+### Beginner-Friendly
+
+- Fix typos in documentation
+- Add console logging for debugging
+- Improve error messages
+- Add comments to complex code
+- Update dependencies to latest versions
+
+### Intermediate
+
+- Add new CSS animations for market cards
+- Implement price change indicators
+- Add keyboard shortcuts
+- Optimize image loading
+- Add unit tests for utility functions
+
+### Advanced
+
+- Implement Redis caching layer
+- Add support for new prediction market platforms
+- Optimize ONNX model inference
+- Build Chrome Web Store deployment pipeline
+- Add end-to-end testing with Playwright
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Local Setup" icon="laptop-code" href="/development/local-setup">
+    Set up your development environment
+  </Card>
+  <Card title="Extension Architecture" icon="puzzle-piece" href="/development/extension-architecture">
+    Understand the extension codebase
+  </Card>
+  <Card title="Running Backend" icon="server" href="/development/running-backend">
+    Learn how the backend works
+  </Card>
+  <Card title="Privacy & Security" icon="shield-check" href="/development/privacy-security">
+    Understand security considerations
+  </Card>
+</CardGroup>
